@@ -5,11 +5,13 @@ import { Calendario } from '../../compartilhado/Calendario';
 import { dataHora, moeda } from '../../compartilhado/formatos';
 import { Icone } from '../../compartilhado/Icone';
 import { cpfValido, telefoneValido } from '../../compartilhado/mascara';
+import { Confirmar } from '../../compartilhado/Confirmar';
 import { Modal } from '../../compartilhado/Modal';
 import { reduzido } from '../../compartilhado/movimento';
 import { PerdidinhoDiz } from '../../compartilhado/perdidinho/PerdidinhoDiz';
 import { useFormulario } from '../../compartilhado/useFormulario';
 import { useNivel, useUsuario } from '../../nucleo/estado/auth';
+import { ErroHttp, mensagemDeErro } from '../../nucleo/servicos/api';
 import { avisos } from '../../nucleo/estado/aviso';
 import { fichasServico, useFichas } from '../../nucleo/estado/fichas';
 import { useIsMobile } from '../../nucleo/estado/layout';
@@ -110,6 +112,7 @@ export default function NovaFicha() {
   const navegar = useNavigate();
   const isMobile = useIsMobile();
   const nivel = useNivel();
+  const [edicaoBarrada, setEdicaoBarrada] = useState<string | null>(null);
   const usuarioId = useUsuario()?.id;
   const fichas = useFichas((s) => s.fichas);
   const todasUnidades = useUnidades((s) => s.unidades);
@@ -448,6 +451,11 @@ export default function NovaFicha() {
       if (emEdicao) await fichasServico.atualizar({ ...dados, id: emEdicao.id });
       else await fichasServico.adicionar(dados);
     } catch (erro) {
+      // Diárias já reconhecidas: o proprietário pode seguir pelo "Corrigir data".
+      if (emEdicao && nivel === 'Proprietário' && erro instanceof ErroHttp && erro.status === 409) {
+        setEdicaoBarrada(mensagemDeErro(erro));
+        return;
+      }
       // O rascunho continua no aparelho: nada do que foi digitado se perde.
       avisos.erro(erro, 'Não foi possível lançar agora. Os dados continuam salvos neste aparelho; tente de novo.');
       return;
@@ -878,6 +886,12 @@ export default function NovaFicha() {
             </div>
           </form>
         </Modal>
+      )}
+      {edicaoBarrada && emEdicao && (
+        <Confirmar titulo="Não foi possível salvar" rotuloConfirmar="Corrigir data"
+          mensagem={`${edicaoBarrada} Como proprietário, você pode corrigir a data da ficha.`}
+          aoConfirmar={() => navegar(`/app/fichas?detalhe=${emEdicao.id}&corrigir=1`)}
+          aoCancelar={() => setEdicaoBarrada(null)} />
       )}
     </pf-nova-ficha>
   );

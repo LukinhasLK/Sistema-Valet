@@ -15,6 +15,7 @@ import { Paginacao, usePaginar } from '../../compartilhado/Paginacao';
 import { IconeSituacao, Situacao } from '../../compartilhado/Situacao';
 import { lerFiltro, useFiltrosUrl } from '../../compartilhado/useFiltrosUrl';
 import { DicaContextual } from '../../layout/TourGuiado';
+import { ErroHttp, mensagemDeErro } from '../../nucleo/servicos/api';
 import { useNivel } from '../../nucleo/estado/auth';
 import { avisos } from '../../nucleo/estado/aviso';
 import { useDespesas } from '../../nucleo/estado/despesas';
@@ -29,6 +30,7 @@ import { notificacoesServico } from '../../nucleo/servicos/notificacoes';
 import { MESES, TODAS_UNIDADES } from '../../nucleo/servicos/periodo';
 import { podeAcessar } from '../../nucleo/servicos/permissoes';
 import { agruparFichas, diaCurto, GrupoFichas, ModoAgrupar, MODOS_AGRUPAR, situacaoDe } from './agrupar';
+import { CorrigirDataDialogo } from './CorrigirDataDialogo';
 import { FichaPapel } from './FichaPapel';
 import { reduzido } from '../../compartilhado/movimento';
 import './fichas-list.scss';
@@ -40,7 +42,7 @@ const ROTULOS: Record<AcaoFicha, string> = {
 const EVENTOS: Record<string, string> = {
   CRIAR: 'Registrou a ficha', ALTERAR: 'Alterou a ficha', CANCELAR: 'Cancelou a ficha',
   ENVIAR: 'Enviou para conferência', FECHAR: 'Fechou a ficha',
-  DEVOLVER: 'Devolveu para edição', REABRIR: 'Reabriu a ficha', DIVERGENCIA: 'Sinalizou divergência financeira',
+  DEVOLVER: 'Devolveu para edição', REABRIR: 'Reabriu a ficha', CORRIGIR_DATA: 'Data corrigida', DIVERGENCIA: 'Sinalizou divergência financeira',
 };
 const SITUACOES: (SituacaoFicha | 'TODAS')[] = ['TODAS', 'PRONTA', 'EM_EDICAO', 'FECHADA', 'CANCELADA'];
 const ROTULO_SITUACAO_FILTRO: Record<SituacaoFicha | 'TODAS', string> = {
@@ -88,6 +90,7 @@ export default function ListaFichas() {
   const anos = useMemo(() => anosDisponiveis(todas, despesas), [todas, despesas]);
   const podeEditar = podeAcessar(nivel, 'fichas/:id/editar');
   const podeLancar = podeAcessar(nivel, 'fichas/nova');
+  const ehProprietario = nivel === 'Proprietário';
   const [parametros, setParametros] = useSearchParams();
   const referencia = useMemo(() => periodoReferencia(todas), [todas]);
 
@@ -142,6 +145,9 @@ export default function ListaFichas() {
   const [cursor, setCursor] = useState<number | null>(null);
   const [detalhe, setDetalhe] = useState<Ficha | null>(null);
   const [paraExcluir, setParaExcluir] = useState<Ficha | null>(null);
+  /** Proprietário: ficha cuja data está sendo corrigida / exclusão barrada por diárias reconhecidas. */
+  const [corrigindo, setCorrigindo] = useState<Ficha | null>(null);
+  const [exclusaoBarrada, setExclusaoBarrada] = useState<{ ficha: Ficha; mensagem: string } | null>(null);
   const [acao, setAcao] = useState<AcaoFicha | null>(null);
   const [justificativa, setJustificativa] = useState('');
   const [indicandoDivergencia, setIndicandoDivergencia] = useState(false);
@@ -199,17 +205,25 @@ export default function ListaFichas() {
 
   // ?detalhe=ID abre a ficha (links das notificações, do painel e da paleta de comandos).
   const idDetalhe = Number(parametros.get('detalhe'));
+  const pedeCorrecao = useRef(false);
+  pedeCorrecao.current = !!parametros.get('corrigir');
   useEffect(() => {
     if (!Number.isSafeInteger(idDetalhe) || idDetalhe <= 0 || detalheAtual.current?.id === idDetalhe) return;
     let ativo = true;
-    fichasServico.detalhe(idDetalhe).then((f) => { if (ativo) abrirDetalhe(f); }).catch((e) => { if (ativo) avisos.erro(e); });
+    fichasServico.detalhe(idDetalhe).then((f) => {
+      if (!ativo) return;
+      abrirDetalhe(f);
+      // ?corrigir=1: vindo da edição barrada por diárias reconhecidas.
+      if (ehProprietario && f.situacao !== 'CANCELADA' && pedeCorrecao.current) setCorrigindo(f);
+      setParametros((p) => { const n = new URLSearchParams(p); n.delete('corrigir'); return n; }, { replace: true });
+    }).catch((e) => { if (ativo) avisos.erro(e); });
     return () => { ativo = false; };
-  }, [idDetalhe, abrirDetalhe]);
+  }, [idDetalhe, abrirDetalhe, ehProprietario, setParametros]);
 
   // Atalhos da lista: J/K percorrem, Enter abre, N cria (estilo Linear). No detalhe, J/K trocam de ficha.
   useEffect(() => {
     const aoTeclar = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || digitando(e.target) || paraExcluir) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || digitando(e.target) || paraExcluir || corrigindo || exclusaoBarrada) return;
       const tecla = e.key.toLowerCase();
       if (detalheAtual.current) {
         if (tecla !== 'j' && tecla !== 'k') return;
@@ -239,7 +253,7 @@ export default function ListaFichas() {
     };
     document.addEventListener('keydown', aoTeclar);
     return () => document.removeEventListener('keydown', aoTeclar);
-  }, [navegaveis, cursor, acao, indicandoDivergencia, paraExcluir, podeLancar, navegar, abrirDetalhe]);
+  }, [navegaveis, cursor, acao, indicandoDivergencia, paraExcluir, corrigindo, exclusaoBarrada, podeLancar, navegar, abrirDetalhe]);
 
   useEffect(() => setCursor(null), [fichas, paginacao.pagina]);
   useEffect(() => {
@@ -317,8 +331,22 @@ export default function ListaFichas() {
       await fichasServico.excluir(ficha.id);
       avisos.sucesso('Ficha cancelada.');
     } catch (erro) {
-      avisos.erro(erro);
+      if (ehProprietario && erro instanceof ErroHttp && erro.status === 409) {
+        setExclusaoBarrada({ ficha, mensagem: mensagemDeErro(erro) });
+      } else {
+        avisos.erro(erro);
+      }
     }
+  }
+
+  /** Depois da correção: o detalhe mostra a ficha nova e o histórico já traz a linha "Data corrigida". */
+  async function aoCorrigirData(atualizada: Ficha) {
+    if (detalheAtual.current?.id !== atualizada.id) return;
+    abrirDetalhe(atualizada);
+    try {
+      const registros = await fichasServico.historico(atualizada.id);
+      if (detalheAtual.current?.id === atualizada.id) setHistorico(registros);
+    } catch { /* o botão "Ver histórico" continua disponível */ }
   }
 
   /** Quebra do saldo usada no detalhe. */
@@ -349,6 +377,9 @@ export default function ListaFichas() {
       ) : (
         <>
           {podeEditar && <button type="button" className="pf-btn pf-btn--quiet" onClick={() => prepararAcao('DIVERGENCIA')}>Sinalizar divergência</button>}
+          {ehProprietario && situacaoDe(detalhe) !== 'CANCELADA' && (
+            <button type="button" className="pf-btn pf-btn--ghost" data-acao="corrigir-data" onClick={() => setCorrigindo(detalhe)}>Corrigir data</button>
+          )}
           {emEdicao(detalhe) ? (
             <>
               {podeEditar && (
@@ -716,6 +747,17 @@ export default function ListaFichas() {
             ) : null}
           </pf-ficha-detalhe>
         </Modal>
+      )}
+
+      {corrigindo && ehProprietario && (
+        <CorrigirDataDialogo ficha={corrigindo} aoFechar={() => setCorrigindo(null)} aoCorrigir={aoCorrigirData} />
+      )}
+
+      {exclusaoBarrada && (
+        <Confirmar titulo="Não foi possível cancelar" rotuloConfirmar="Corrigir data"
+          mensagem={`${exclusaoBarrada.mensagem} Como proprietário, você pode corrigir a data da ficha.`}
+          aoConfirmar={() => { setCorrigindo(exclusaoBarrada.ficha); setExclusaoBarrada(null); }}
+          aoCancelar={() => setExclusaoBarrada(null)} />
       )}
 
       {/* Cancelamento */}

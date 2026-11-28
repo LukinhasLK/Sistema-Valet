@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { AcaoFicha, Despesa, Ficha, RegistroFicha } from '../modelos';
+import { AcaoFicha, Despesa, Ficha, RegistroFicha, Turno } from '../modelos';
 import { api } from '../servicos/api';
 import { despesasDaFicha, round2 } from '../servicos/calc';
 import { falaEventos } from '../servicos/falas-estado';
@@ -162,6 +162,12 @@ export const fichasServico = {
     const ficha = await api.post<Ficha>(`${URL}/${id}/transicao`, { acao, justificativa });
     useFichas.setState(({ fichas }) => ({ fichas: fichas.map((item) => (item.id === id ? ficha : item)) }));
     return ficha;
+  },
+  /** Proprietário: corrige data/turno (e as diárias), mesmo com diária paga. O servidor registra o motivo no histórico. */
+  async corrigirData(id: number, corpo: { data: string; turno?: Turno; motivo: string }) {
+    const { mesesAfetados, ...ficha } = await api.post<Ficha & { mesesAfetados?: string[] }>(`${URL}/${id}/correcao-data`, corpo);
+    useFichas.setState(({ fichas }) => ({ fichas: fichas.map((item) => (item.id === id ? ficha : item)).sort(maisRecentePrimeiro) }));
+    return { ficha, mesesAfetados: mesesAfetados ?? [] };
   },
   historico: (id: number) => api.get<RegistroFicha[]>(`${URL}/${id}/historico`),
   async excluir(id: number) {
