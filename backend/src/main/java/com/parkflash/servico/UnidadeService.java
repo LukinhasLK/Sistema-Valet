@@ -1,6 +1,9 @@
 package com.parkflash.servico;
 
 import com.parkflash.dominio.Unidade;
+import com.parkflash.google.IdAgendaGoogle;
+import com.parkflash.google.UnidadeAgendaAlterada;
+import org.springframework.context.ApplicationEventPublisher;
 import com.parkflash.erro.ConflitoException;
 import org.springframework.dao.DataIntegrityViolationException;
 import com.parkflash.erro.NaoEncontradoException;
@@ -13,10 +16,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 @Service
 public class UnidadeService {
@@ -26,6 +32,8 @@ public class UnidadeService {
     private final AuditoriaAdministrativa auditoria;
 
     private final JdbcClient jdbc;
+
+    private final ApplicationEventPublisher eventos;
 
     /** Registros de dinheiro ou operação: qualquer um deles impede a exclusão definitiva (tabela → rótulo no singular e no plural). */
     private static final Map<String, String[]> VINCULOS = new LinkedHashMap<>();
@@ -41,7 +49,9 @@ public class UnidadeService {
         VINCULOS.put("escala_historico", new String[] {"registro de histórico de escalas", "registros de histórico de escalas"});
     }
 
-    public UnidadeService(UnidadeRepository unidades, AuditoriaAdministrativa auditoria, JdbcClient jdbc) {
+    public UnidadeService(UnidadeRepository unidades, AuditoriaAdministrativa auditoria, JdbcClient jdbc,
+                          ApplicationEventPublisher eventos) {
+        this.eventos = eventos;
         this.unidades = unidades;
         this.auditoria = auditoria;
         this.jdbc = jdbc;
@@ -51,7 +61,8 @@ public class UnidadeService {
     public List<UnidadeDto> listar(AcessoUnidades acesso) {
         var registros = acesso.todas() ? unidades.findAll(Sort.by("id"))
                 : unidades.findByIdInOrderById(acesso.unidades());
-        return registros.stream().map(UnidadeDto::de).toList();
+        return registros.stream().map(UnidadeDto::de)
+                .map(dto -> acesso.todas() ? dto : dto.semAgendaGoogle()).toList();
     }
 
     @Transactional
@@ -76,7 +87,23 @@ public class UnidadeService {
         preencher(unidade, dto);
         var atual = UnidadeDto.de(unidade);
         auditar(anterior, atual, ator);
+        if (!Objects.equals(anterior.googleCalendarId(), atual.googleCalendarId())) {
+            marcarAgendaParaRepublicar(id);
+        }
         return atual;
+    }
+
+    /**
+     * A agenda do Google da unidade mudou: eventos e escalas de hoje em diante (não cancelados) ficam pendentes.
+     * Depois do commit, a sincronização apaga da agenda antiga e cria na nova.
+     */
+    private void marcarAgendaParaRepublicar(long unidadeId) {
+        LocalDateTime inicioHoje = LocalDate.now(PagamentoManobristaService.FUSO_NEGOCIO).atStartOfDay();
+        jdbc.sql("UPDATE evento SET google_pendente = TRUE WHERE unidade_id = :id AND situacao <> 'CANCELADO' AND fim >= :hoje")
+                .param("id", unidadeId).param("hoje", inicioHoje).update();
+        jdbc.sql("UPDATE escala SET google_pendente = TRUE WHERE unidade_id = :id AND situacao <> 'CANCELADA' AND fim >= :hoje")
+                .param("id", unidadeId).param("hoje", inicioHoje).update();
+        eventos.publishEvent(new UnidadeAgendaAlterada(unidadeId));
     }
 
     @Transactional
@@ -138,6 +165,8 @@ public class UnidadeService {
         auditoria.registrar(tipo, atual.id(), ator, "Telefone", antes == null ? null : antes.telefone(), atual.telefone());
         auditoria.registrar(tipo, atual.id(), ator, "Situação",
                 antes == null ? null : situacao(antes.ativa()), situacao(atual.ativa()));
+        auditoria.registrar(tipo, atual.id(), ator, "Agenda do Google",
+                antes == null ? null : antes.googleCalendarId(), atual.googleCalendarId());
     }
 
     private static String situacao(boolean ativa) { return ativa ? "Ativa" : "Inativa"; }
@@ -151,5 +180,6 @@ public class UnidadeService {
         unidade.setEndereco(dto.endereco().trim());
         unidade.setTelefone(dto.telefone());
         if (dto.ativa() != null) unidade.setAtiva(dto.ativa());
+        unidade.setGoogleCalendarId(IdAgendaGoogle.normalizar(dto.googleCalendarId()));
     }
 }
