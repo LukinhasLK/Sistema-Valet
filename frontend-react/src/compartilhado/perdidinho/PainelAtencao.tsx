@@ -1,9 +1,12 @@
-import { useEffect, useId, useRef, type RefObject } from 'react';
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
 import { motion, useDragControls, useReducedMotion } from 'motion/react';
 import { Icone } from '../Icone';
 import { TRANSICAO } from '../movimento';
 import { usePrenderFoco } from '../usePrenderFoco';
+import type { NivelAcesso } from '../../nucleo/modelos';
+import { buscarAjuda, palavrasDaBusca, rotaPermitida } from '../../nucleo/onboarding/ajuda-busca';
+import type { Novidade } from '../../nucleo/onboarding/novidades';
 import type { Fala } from '../../nucleo/servicos/falas-estado';
 import { quandoRelativo, rotaDaNotificacao, type Avisos } from '../../nucleo/servicos/notificacoes';
 import type { ItemPendencia, NivelPendencia } from '../../nucleo/servicos/pendencias';
@@ -19,6 +22,7 @@ const GRUPOS: { nivel: NivelPendencia; titulo: string }[] = [
 const LARGA = '(min-width: 1600px)';
 
 export const TEXTO_SEM_AVISOS = 'Nenhum aviso novo.';
+export const TEXTO_SEM_RESPOSTA = 'Ainda não sei isso.';
 export const TEXTO_EM_DIA = 'Tudo em dia por aqui. Bom turno!';
 
 interface Props {
@@ -28,6 +32,12 @@ interface Props {
   itens: ItemPendencia[];
   /** Histórico do dia: o que o Perdidinho disse (ou diria na barra/faixa) e ainda vale hoje. */
   falas?: Fala[];
+  /** Nível do usuário: filtra as respostas do "Como faço…?" e as novidades. */
+  nivel?: NivelAcesso | null;
+  /** Novidades ainda não vistas quando a gaveta abriu (seção "Novidades" no topo; ausente/vazio = oculta). */
+  novidades?: Novidade[];
+  /** Consulta inicial do "Como faço…?" (vinda da paleta); o foco vai para o campo. */
+  consultaInicial?: string;
   /** Notificações (só para quem as vê; ausente = seção oculta). */
   avisos?: Avisos | null;
   /** Botão que abre: cliques nele não contam como "fora" e o foco volta para ele no Esc. */
@@ -43,7 +53,70 @@ interface Props {
   aoReverTour: () => void;
 }
 
-function Conteudo({ itens, falas, avisos, tituloId, titulo, silenciado, temTour, comPendencia, aoFechar, aoNavegar, aoSilenciar, aoVoltarAvisar, aoReverTour, comFechar }: {
+/** Fala 13: "Como faço…?" — busca por palavras nas respostas curadas, filtradas pelo nível e pela permissão da tela. */
+function ComoFaco({ idBase, nivel, consultaInicial, campo, aoNavegar }: {
+  idBase: string; nivel: NivelAcesso | null; consultaInicial: string; campo: RefObject<HTMLInputElement>; aoNavegar: () => void;
+}) {
+  const [consulta, setConsulta] = useState(consultaInicial);
+  useEffect(() => { if (consultaInicial) setConsulta(consultaInicial); }, [consultaInicial]);
+  const adiada = useDeferredValue(consulta);
+  const resultados = useMemo(() => buscarAjuda(adiada, nivel), [adiada, nivel]);
+  const buscando = palavrasDaBusca(adiada).length > 0;
+  const aviso = !buscando ? '' : resultados.length ? `${resultados.length} ${resultados.length === 1 ? 'resposta' : 'respostas'}` : TEXTO_SEM_RESPOSTA;
+  return (
+    <section className="painel__ajuda" aria-labelledby={`${idBase}-ajuda`}>
+      <h3 id={`${idBase}-ajuda`} className="painel__grupo-titulo">Como faço…?</h3>
+      <label className="painel__ajuda-label" htmlFor={`${idBase}-ajuda-campo`}>Pergunte ao Perdidinho</label>
+      <input ref={campo} id={`${idBase}-ajuda-campo`} className="painel__ajuda-campo" type="search" autoComplete="off" enterKeyHint="search"
+        placeholder="Ex.: lançar ficha, pix, pagar diária" value={consulta} onChange={(e) => setConsulta(e.target.value)} />
+      <p className="painel__ajuda-aviso" role="status" aria-live="polite" aria-atomic="true">{aviso}</p>
+      {resultados.length > 0 && (
+        <ul className="painel__ajuda-lista">
+          {resultados.map((r) => (
+            <li key={r.id} className="painel__resposta">
+              <strong className="painel__resposta-pergunta">{r.pergunta}</strong>
+              <p className="painel__resposta-texto">{r.resposta}</p>
+              {r.rota && r.rotulo && rotaPermitida(nivel, r.rota) && (
+                <Link className="pf-btn pf-btn--ghost pf-btn--sm painel__resposta-atalho" to={r.rota} onClick={aoNavegar}>{r.rotulo}</Link>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** Fala 16: novidade mais nova ("Novo: …") com link quando há tela; as demais ficam atrás de "e mais N". */
+function NovidadesNoTopo({ novidades, nivel, tituloId, aoNavegar }: { novidades: Novidade[]; nivel: NivelAcesso | null; tituloId: string; aoNavegar: () => void }) {
+  const item = (n: Novidade) => {
+    const texto = /^novo:/i.test(n.texto.trim()) ? n.texto.trim() : `Novo: ${n.texto.trim()}`;
+    return n.rota && rotaPermitida(nivel, n.rota)
+      ? (
+        <Link className="painel__item" to={n.rota} onClick={aoNavegar}>
+          <span className="painel__texto">{texto}<small className="painel__origem">Ver como funciona</small></span>
+          <Icone nome="seta" tamanho={15} />
+        </Link>
+      )
+      : <div className="painel__item painel__item--so-info"><span className="painel__texto">{texto}</span></div>;
+  };
+  const [primeira, ...resto] = novidades;
+  return (
+    <section className="painel__grupo painel__novidades" aria-labelledby={`${tituloId}-novidades`}>
+      <h3 id={`${tituloId}-novidades`} className="painel__grupo-titulo">Novidades</h3>
+      <ul className="painel__lista"><li>{item(primeira)}</li></ul>
+      {resto.length > 0 && (
+        <details className="painel__mais">
+          <summary>e mais {resto.length}</summary>
+          <ul className="painel__lista">{resto.map((n) => <li key={n.id}>{item(n)}</li>)}</ul>
+        </details>
+      )}
+    </section>
+  );
+}
+
+function Conteudo({ nivel, novidades, consultaInicial, campoAjuda, itens, falas, avisos, tituloId, titulo, silenciado, temTour, comPendencia, aoFechar, aoNavegar, aoSilenciar, aoVoltarAvisar, aoReverTour, comFechar }: {
+  nivel: NivelAcesso | null; novidades: Novidade[]; consultaInicial: string; campoAjuda: RefObject<HTMLInputElement>;
   itens: ItemPendencia[]; falas: Fala[]; avisos: Avisos | null; tituloId: string; titulo: RefObject<HTMLHeadingElement>; silenciado: boolean; temTour: boolean; comPendencia: boolean; comFechar: boolean;
   aoFechar: (devolverFoco?: boolean) => void; aoNavegar: () => void; aoSilenciar: () => void; aoVoltarAvisar: () => void; aoReverTour: () => void;
 }) {
@@ -59,6 +132,7 @@ function Conteudo({ itens, falas, avisos, tituloId, titulo, silenciado, temTour,
       </header>
 
       <div className="painel__corpo">
+      {novidades.length > 0 && <NovidadesNoTopo novidades={novidades} nivel={nivel} tituloId={tituloId} aoNavegar={aoNavegar} />}
       {itens.length === 0 && falas.length === 0 && (
         <p className="painel__vazio">{TEXTO_EM_DIA}</p>
       )}
@@ -143,6 +217,8 @@ function Conteudo({ itens, falas, avisos, tituloId, titulo, silenciado, temTour,
       )}
       </div>
 
+      <ComoFaco idBase={tituloId} nivel={nivel} consultaInicial={consultaInicial} campo={campoAjuda} aoNavegar={aoNavegar} />
+
       <footer className="painel__rodape">
         {(silenciado || comPendencia) && (
           <button type="button" className="pf-btn pf-btn--ghost pf-btn--sm" onClick={silenciado ? aoVoltarAvisar : aoSilenciar}>
@@ -170,6 +246,8 @@ export function PainelAtencao(props: Props) {
   const tituloId = useId();
   const arrastar = useDragControls();
   const semCaixa = useRef<HTMLDivElement>(null);
+  const campoAjuda = useRef<HTMLInputElement>(null);
+  const consultaInicial = props.consultaInicial ?? '';
   const folha = variante === 'folha';
 
   // Folha: foco preso, começa no título e volta ao botão ao fechar.
@@ -178,6 +256,13 @@ export function PainelAtencao(props: Props) {
   useEffect(() => {
     if (!folha) titulo.current?.focus({ preventScroll: true });
   }, [folha]);
+
+  // Aberto pela paleta com uma pergunta: o foco vai para o campo, com a resposta já à vista.
+  useEffect(() => {
+    if (!consultaInicial) return;
+    const t = setTimeout(() => campoAjuda.current?.focus({ preventScroll: true }), 50);
+    return () => clearTimeout(t);
+  }, [consultaInicial]);
 
   // Esc fecha (a não ser que outro diálogo modal esteja por cima); clicar fora fecha o painel desktop.
   useEffect(() => {
@@ -214,7 +299,7 @@ export function PainelAtencao(props: Props) {
   }, [aoFechar, botao, folha]);
 
   const conteudo = (
-    <Conteudo itens={props.itens} falas={props.falas ?? []} avisos={props.avisos ?? null} tituloId={tituloId} titulo={titulo} silenciado={props.silenciado} temTour={props.temTour} comPendencia={props.comPendencia}
+    <Conteudo nivel={props.nivel ?? null} novidades={props.novidades ?? []} consultaInicial={consultaInicial} campoAjuda={campoAjuda} itens={props.itens} falas={props.falas ?? []} avisos={props.avisos ?? null} tituloId={tituloId} titulo={titulo} silenciado={props.silenciado} temTour={props.temTour} comPendencia={props.comPendencia}
       comFechar={!folha} aoFechar={aoFechar} aoNavegar={() => aoFechar(false)}
       aoSilenciar={props.aoSilenciar} aoVoltarAvisar={props.aoVoltarAvisar} aoReverTour={props.aoReverTour} />
   );

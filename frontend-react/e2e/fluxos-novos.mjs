@@ -353,6 +353,29 @@ try {
     (!!balao && /Ontem: \d+ carros?/.test(balao)) || (!!disse && disse.some((t) => /Ontem: \d+ carros?/.test(t))),
     `ficha ontem HTTP ${fichaOntem}; balão=${balao}; histórico=${JSON.stringify(disse)}`);
   ok('Resumo de ontem não tem valor vazio nem "undefined"', !(disse ?? []).some((t) => /undefined|null|\{/.test(t)) && !/undefined|null/.test(balao ?? ''));
+
+  // ===== Falas do Perdidinho (etapa 3): "Como faço…?" na gaveta e na paleta =====
+  const campoAjuda = 'pf-painel-atencao input[type=search]';
+  await gerente.waitForSelector(campoAjuda, { timeout: 3000 }).catch(() => null);
+  await gerente.type(campoAjuda, 'pix'); await esp(600);
+  const ajudaPix = await gerente.evaluate(() => {
+    const s = document.querySelector('pf-painel-atencao section[aria-labelledby$="-ajuda"]');
+    if (!s) return null;
+    return { respostas: s.querySelectorAll('li').length, atalhos: s.querySelectorAll('li a[href]').length, aviso: s.querySelector('[role=status]')?.textContent, label: !!s.querySelector('label[for]') };
+  });
+  ok('Gerente: "pix" no "Como faço…?" mostra respostas com atalho e avisa a quantidade', !!ajudaPix && ajudaPix.respostas >= 1 && ajudaPix.atalhos >= 1 && /^\d+ respostas?$/.test(ajudaPix.aviso ?? '') && ajudaPix.label, JSON.stringify(ajudaPix));
+  await gerente.keyboard.press('Escape'); await esp(500);
+  await gerente.keyboard.down('Control'); await gerente.keyboard.press('k'); await gerente.keyboard.up('Control'); await esp(400);
+  await gerente.type('.paleta input', 'pix'); await esp(400);
+  const grupoAjuda = await gerente.evaluate(() => [...document.querySelectorAll('.paleta__grupo')].map((g) => g.textContent));
+  ok('Paleta (Ctrl+K): grupo "Ajuda" com respostas para "pix"', grupoAjuda.includes('Ajuda'), JSON.stringify(grupoAjuda));
+  await gerente.evaluate(() => [...document.querySelectorAll('.paleta [role=option]')].find((o) => o.closest('li')?.querySelector('.paleta__grupo')?.textContent === 'Ajuda')?.click());
+  await esp(800);
+  const abriuComResposta = await gerente.evaluate(() => {
+    const c = document.querySelector('pf-painel-atencao input[type=search]');
+    return c ? { valor: c.value, respostas: document.querySelectorAll('pf-painel-atencao section[aria-labelledby$="-ajuda"] li').length } : null;
+  });
+  ok('Escolher uma resposta na paleta abre a gaveta do Perdidinho já com a resposta', !!abriuComResposta && abriuComResposta.valor === 'pix' && abriuComResposta.respostas >= 1, JSON.stringify(abriuComResposta));
   ok('Sem erros de JavaScript (falas, painel)', gerente.erros.length === 0, gerente.erros.join(' | '));
 
   const oper = await abrir('dario@email.com');

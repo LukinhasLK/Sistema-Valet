@@ -10,6 +10,9 @@ import { ItemPendencia, PendenciaServidor, proximaMeiaNoiteSP, registrarAceno, r
 import {
   ConquistasServidor, DiariasAPagar, falaComparacaoMes, falaDiarias, falaFechamentoMes, falaMelhorDia, falasConquistas, falasForaDoPadrao,
 } from './falas-mes';
+import { falaAniversario, falaEventoAmanha, falaNovidade, falaPico, primeiraFicha } from './falas-extras';
+import { novidadesNaoVistas, useNovidadesVistas } from './novidades-vistas';
+import type { Novidade } from '../onboarding/novidades';
 import { arred, ativas, diasEntre, plural, somarDias } from './falas-util';
 import { formatarData } from './periodo';
 import { podeAcessar, rotaInicial } from './permissoes';
@@ -67,6 +70,8 @@ export interface DadosFalas {
   };
   /** Conquistas já ditas: `{ [falaId]: dia }`. */
   conquistasDitasEm?: Record<string, string>;
+  /** Etapa 3: novidades do nível ainda não vistas pelo usuário (mais nova primeiro). */
+  novidadesNaoVistas?: Novidade[];
 }
 
 
@@ -196,7 +201,13 @@ export function gerarFalas(dados: DadosFalas, nivel: NivelAcesso | null | undefi
       falaDiarias(dados.servidor?.diarias, dia, validaAte),
     ]) if (f) falas.push(f);
     falas.push(...falasForaDoPadrao(dados.fichas, validaAte));
+    // Etapa 3: evento de amanhã sem escala e dia cheio da unidade (gestão).
+    for (const f of [falaEventoAmanha(dados.pendencias, dados.pendenciasCarregadas, validaAte), falaPico(dados.fichas, dados.unidades, dia, hoje, validaAte)]) if (f) falas.push(f);
   }
+  const aniversario = falaAniversario(primeiraFicha(dados.fichas, nivel, dados.usuarioId), dia, validaAte);
+  if (aniversario) falas.push(aniversario);
+  const novidade = falaNovidade(dados.novidadesNaoVistas ?? [], nivel, validaAte);
+  if (novidade) falas.push(novidade);
   falas.push(...falasConquistas({
     fichas: dados.fichas, usuarioId: dados.usuarioId, nivel, conquistas: dados.servidor?.conquistas, ditasEm: dados.conquistasDitasEm ?? {},
   }, dia, validaAte));
@@ -243,10 +254,10 @@ export function decidirBalao({ falas, memoria, agora, silenciado, canal }: Entra
   const doDia = memoria.dia === dia ? memoria : { ...memoria, baloes: 0, faixas: 0 };
   if (canal === 'balao' ? doDia.baloes >= MAX_BALOES_DIA : doDia.faixas >= MAX_FAIXAS_DIA) return null;
   if (agora - doDia.ultimoEm < INTERVALO_BALAO_MS) return null;
-  // Conquista (fala 14) só vira balão se o dia não tiver nenhuma fala de prejuízo/erro ou de ação com prazo (P1/P2).
+  // Encanto (P4: conquista, aniversário, novidade) só vira balão se o dia não tiver nenhuma fala de prejuízo/erro ou de ação com prazo (P1/P2).
   const urgenteNoDia = falas.some((f) => f.prioridade <= 2 && f.canais.includes('balao'));
   return falas
-    .filter((f) => f.canais.includes('balao') && f.validaAte > agora && memoria.ditas[f.id] !== f.chave && !(f.numero === 14 && urgenteNoDia))
+    .filter((f) => f.canais.includes('balao') && f.validaAte > agora && memoria.ditas[f.id] !== f.chave && !(f.prioridade === 4 && urgenteNoDia))
     .sort((a, b) => a.prioridade - b.prioridade || a.numero - b.numero)[0] ?? null;
 }
 
@@ -324,6 +335,7 @@ export function useMotorDeFalas({ canal, pathname, bloqueado, painelAberto = fal
   const servidor = usePendenciasStore((s) => (s.usuarioId === usuarioId ? s.itens : null));
   const carregadoEm = usePendenciasStore((s) => s.carregadoEm);
   const silenciado = useSilenciado();
+  const vistas = useNovidadesVistas((s) => (usuarioId !== null ? s.mapa[usuarioId] : undefined));
   const [versao, setVersao] = useState(0);
   const rotaOk = rotaPermiteFala(pathname, nivel, canal);
   const servidorDados = useBuscarDadosDasFalas(usuarioId, nivel, rotaOk || painelAberto);
@@ -353,12 +365,13 @@ export function useMotorDeFalas({ canal, pathname, bloqueado, painelAberto = fal
       {
         fichas, unidades, pendencias: servidor ?? [], pendenciasCarregadas: servidor !== null && carregadoEm > 0, rascunhos,
         usuarioId, servidor: servidorDados, conquistasDitasEm: memoriaServico.ler(usuarioId).ditasEm ?? {},
+        novidadesNaoVistas: novidadesNaoVistas(nivel, vistas),
       },
       nivel,
     );
     // `carregadoEm`, `pathname` e `versao` são gatilhos de releitura (resposta nova, troca de tela, relógio).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [usuarioId, nivel, fichas, unidades, servidor, servidorDados, carregadoEm, pathname, versao]);
+  }, [usuarioId, nivel, fichas, unidades, servidor, servidorDados, carregadoEm, pathname, versao, vistas]);
 
   const itensAtencao = useMemo(() => itensDeAtencaoDasFalas(falas), [falas]);
 

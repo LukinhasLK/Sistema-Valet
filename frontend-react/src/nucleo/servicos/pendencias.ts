@@ -28,6 +28,11 @@ export interface PendenciaServidor {
   maisAntigaData?: string;
   maisAntigaUnidade?: string;
   maisAntigaId?: number;
+  /** Só em `eventoAmanhaSemEscala`: o evento de amanhã sem escala que começa mais cedo. */
+  proximoNome?: string;
+  proximaUnidade?: string;
+  proximaHora?: string;
+  proximoId?: number;
 }
 
 /** Pendência pronta para exibir. `rota` nula = só informa (ex.: sem conexão). */
@@ -86,8 +91,8 @@ interface Entrada {
 
 /** Junta o que veio do servidor com o que é local, ordenado por urgência. */
 export function montarItens({ servidor, rascunhos, semConexao, rotaAtual, doPainel = [] }: Entrada): ItemPendencia[] {
-  // `prontasAtrasadas` alimenta a fala 6 do Perdidinho; a ficha já conta em "esperando conferência" (sem item duplicado).
-  const itens: ItemPendencia[] = servidor.filter((p) => p.quantidade > 0 && p.tipo !== 'prontasAtrasadas').map((p) => ({
+  // `eventoAmanhaSemEscala` alimenta a fala 9 (a lista já traz "Hoje e amanhã"); `prontasAtrasadas` alimenta a fala 6 do Perdidinho; a ficha já conta em "esperando conferência" (sem item duplicado).
+  const itens: ItemPendencia[] = servidor.filter((p) => p.quantidade > 0 && p.tipo !== 'prontasAtrasadas' && p.tipo !== 'eventoAmanhaSemEscala').map((p) => ({
     id: p.id, tipo: p.tipo, nivel: p.nivel, quantidade: p.quantidade, rota: p.rota, texto: textoDaPendencia(p.tipo, p.quantidade, p.nivel),
   }));
   // Rateio inválido do painel só entra se o servidor não trouxe "unidades sem rateio" (sem duplicar).
