@@ -627,6 +627,20 @@ pf-calendario input[type='date'] {
   &::-webkit-calendar-picker-indicator { display: none; }
 }
 
+/*
+ * Campo de data no Safari do iPhone: o controle nativo tem largura mínima própria (ignora o width: 100% e passa da
+ * borda do cartão) e centraliza o texto. Sem a aparência nativa ele respeita a largura; o texto fica à esquerda,
+ * como nos outros campos. O calendário continua abrindo pelo toque (iOS) ou pelo botão do pf-calendario.
+ */
+input[type='date'] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  &::-webkit-date-and-time-value { margin: 0; text-align: left; }
+}
+
 html:has(pf-modal [aria-modal='true']) { overflow: hidden; }
 
 @media (prefers-reduced-motion: reduce) {

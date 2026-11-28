@@ -1,7 +1,7 @@
 import { Ficha } from '../modelos';
 import {
   decidirBalao, gerarFalas, INTERVALO_BALAO_MS, itensDeAtencaoDasFalas, resumirMotivos, rotaPermiteFala, sequenciasNegativas, somarDias,
-  textoSaldo, ultimaFichaAntes, type DadosFalas,
+  textoSaldo, ultimaFichaAntes, avisoDaData, type DadosFalas,
 } from './falas';
 import { diaSP, memoriaServico } from './falas-estado';
 import type { PendenciaServidor } from './pendencias';
@@ -200,6 +200,16 @@ describe('fala 10', () => {
     expect(ultimaFichaAntes(fs, 1, '2026-11-28', 'dia')?.id).toBe(1);
     expect(ultimaFichaAntes(fs, 1, '2026-11-28', 'noite')?.id).toBe(4);
     expect(ultimaFichaAntes(fs, 1, '2026-11-26', 'noite')).toBeNull();
+  });
+  it('aviso da data: antiga (mais de 3 dias) ou no futuro; hoje e os últimos 3 dias passam em silêncio', () => {
+    const hoje = '2026-11-28';
+    expect(avisoDaData('2026-11-28', hoje)).toBeNull();
+    expect(avisoDaData('2026-11-25', hoje)).toBeNull();
+    expect(avisoDaData('2026-11-24', hoje)).toBe('Essa ficha é de 24/11, 4 dias atrás. Confere a data?');
+    expect(avisoDaData('2026-11-01', hoje)).toBe('Essa ficha é de 01/11, 27 dias atrás. Confere a data?');
+    expect(avisoDaData('2026-11-30', hoje)).toBe('A data 30/11 ainda não chegou. Confere?');
+    expect(avisoDaData('2025-12-20', hoje)).toBe('Essa ficha é de 20/12/2025, 343 dias atrás. Confere a data?');
+    expect(avisoDaData('', hoje)).toBeNull();
   });
   it('última ficha da unidade: a numeração recomeça no mês, então fichas de outro mês não contam', () => {
     const fs = [
