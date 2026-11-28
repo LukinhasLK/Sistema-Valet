@@ -1,3 +1,4 @@
+import { CampoArquivo, AnexoExistente } from '../../compartilhado/CampoArquivo';
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { CabecalhoPagina } from '../../compartilhado/CabecalhoPagina';
@@ -265,18 +266,6 @@ export default function PagamentosManobristas() {
     abrirPagamento(lista);
   }
 
-  function anexar(input: HTMLInputElement) {
-    setErroDialogo('');
-    const escolhido = input.files?.[0] ?? null;
-    if (escolhido && (escolhido.size > 2 * 1024 * 1024 || !escolhido.name.toLowerCase().endsWith('.pdf'))) {
-      setArquivo(null);
-      input.value = '';
-      setErroDialogo('Escolha um PDF de até 2 MB.');
-      return;
-    }
-    setArquivo(escolhido);
-  }
-
   async function confirmarPagamento(evento: FormEvent, lista: Diaria[]) {
     evento.preventDefault();
     if (ocupadoRef.current) return;
@@ -356,6 +345,14 @@ export default function PagamentosManobristas() {
       link.download = `comprovante-${pagamento.id}.pdf`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+  }
+
+  function ver(pagamento: Pagamento) {
+    void executar(async () => {
+      const url = URL.createObjectURL(await pagamentosServico.comprovante(pagamento.id));
+      window.open(url, '_blank', 'noopener');
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
     });
   }
 
@@ -734,10 +731,8 @@ export default function PagamentosManobristas() {
                     </CampoSelecao>
                   </div>
                 </div>
-                <div className="pf-field">
-                  <label className="pf-label" htmlFor="arquivo-pg">Comprovante opcional (PDF, até 2 MB)</label>
-                  <input className="pf-input arquivo" id="arquivo-pg" type="file" accept="application/pdf,.pdf" onChange={(e) => anexar(e.target)} />
-                </div>
+                <CampoArquivo id="arquivo-pg" rotulo="Comprovante (opcional)" arquivo={arquivo} aoMudar={(a) => { setErroDialogo(''); setArquivo(a); }}
+                  tipos={{ extensoes: ['pdf'], mimes: ['application/pdf'] }} tamanhoMaximoMb={2} descricaoTipos="PDF" desabilitado={ocupado || tentativa !== null} />
               </fieldset>
             </details>
             <p className="muted">Pagamento em {dataBr(dataPagamento)} por {FORMAS[forma]}.</p>
@@ -772,9 +767,9 @@ export default function PagamentosManobristas() {
                   <p>{p.motivoEstorno}</p>
                 </div>
               )}
+              {p.temComprovante && <AnexoExistente nome={`comprovante-${p.id}.pdf`} detalhe="PDF" desabilitado={ocupado} aoVer={() => ver(p)} aoBaixar={() => baixar(p)} />}
               {erroDialogo && <p className="pf-error" role="alert">{erroDialogo}</p>}
               <div className="acoes">
-                {p.temComprovante && <button type="button" className="pf-btn pf-btn--ghost" disabled={ocupado} onClick={() => baixar(p)}>Baixar comprovante</button>}
                 <button type="button" className="pf-btn pf-btn--ghost" disabled={ocupado} onClick={() => verHistoricoDoManobrista(p.manobristaId)}>Histórico do manobrista</button>
                 {!p.estornadoEm && <button type="button" className="pf-btn pf-btn--ghost perigo" disabled={ocupado} onClick={() => abrirEstorno(p)}>Estornar registro</button>}
               </div>

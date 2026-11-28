@@ -46,7 +46,6 @@ pf-pagamentos-manobristas {
 .dialogo fieldset { padding: 0; margin: 0; border: 0; min-width: 0; display: grid; gap: 12px; }
 .dialogo .fim { justify-content: flex-end; }
 .dialogo textarea { padding-block: 8px; height: auto; min-height: 76px; resize: vertical; }
-.dialogo .arquivo { height: auto; padding-block: 8px; }
 .dialogo .orientacao { margin-bottom: 0; }
 .total { background: var(--pf-surface-alt); border-radius: var(--pf-radius-sm); padding: 12px; }
 .total strong { font-size: 17px; }
