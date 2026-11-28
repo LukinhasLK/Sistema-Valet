@@ -1,10 +1,15 @@
-import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CalendarioAgenda } from './CalendarioAgenda';
 import { AgendaGoogleBotao } from '../../compartilhado/AgendaGoogle';
 import { CabecalhoPagina } from '../../compartilhado/CabecalhoPagina';
 import { dataHora, moeda } from '../../compartilhado/formatos';
+import { Calendario } from '../../compartilhado/Calendario';
+import { dataHoraValida, somarHoras } from '../../compartilhado/dataHoraUtil';
+import { Dica } from '../../compartilhado/Dica';
 import { Icone } from '../../compartilhado/Icone';
+import { SeletorDataHora } from '../../compartilhado/SeletorDataHora';
+import { useIsMobile } from '../../nucleo/estado/layout';
 import { Modal } from '../../compartilhado/Modal';
 import { useConsulta } from '../../compartilhado/useConsulta';
 import { avisos } from '../../nucleo/estado/aviso';
@@ -14,6 +19,7 @@ import {
   agendaServico, AlteracaoEscala, Escala, Evento, SituacaoEscala, SituacaoEvento,
 } from '../../nucleo/servicos/agenda';
 import { mensagemDeErro } from '../../nucleo/servicos/api';
+import { AlvoDetalhe, DetalheAgenda } from './DetalheAgenda';
 import { FinanceiroEvento } from './FinanceiroEvento';
 import { EstadoVazio } from '../../compartilhado/EstadoVazio';
 import { CampoSelecao } from '../../compartilhado/CampoSelecao';
@@ -26,6 +32,10 @@ const ROTULOS: Record<SituacaoEvento | SituacaoEscala, string> = {
   PLANEJADA: 'Planejada', CONFIRMADA: 'Confirmada', REALIZADA: 'Realizada', CANCELADA: 'Cancelada',
 };
 const TAMANHO_PAGINA = 50;
+const HORAS_FIM_EVENTO = 4;
+const HORAS_FIM_ESCALA = 8;
+const aparar = <T extends { inicio: string; fim: string }>(v: T): T => ({ ...v, inicio: v.inicio.slice(0, 16), fim: v.fim.slice(0, 16) });
+const digitando = (alvo: EventTarget | null) => !!(alvo as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]');
 
 const quando = (valor: string) => dataHora(valor, 'dd/MM/yyyy HH:mm');
 const numeroOuNulo = (texto: string) => (texto === '' ? null : Number(texto));
@@ -43,6 +53,12 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
     return n;
   }, { replace: true });
   const [versao, setVersao] = useState(0);
+  const navegar = useNavigate();
+  const isMobile = useIsMobile();
+  const [detalhe, setDetalhe] = useState<AlvoDetalhe | null>(null);
+  const detalheAtual = useRef<AlvoDetalhe | null>(null);
+  detalheAtual.current = detalhe;
+  const [fimManual, setFimManual] = useState(false);
 
   const [unidade, setUnidade] = useState<number | null>(null);
   const [de, setDe] = useState('');
@@ -84,7 +100,8 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
 
   function abrirEvento(valor?: Evento) {
     setErroForm('');
-    setEventoEditado(valor ? { ...valor, inicio: valor.inicio.slice(0, 16), fim: valor.fim.slice(0, 16) } : {
+    setFimManual(!!valor);
+    setEventoEditado(valor ? aparar(valor) : {
       unidadeId: unidadeInicial(), inicio: '', fim: '', nome: '', contratante: '', local: '', responsavel: '',
       situacao: 'PLANEJADO', veiculosPrevistos: 0, capacidade: 0, equipePrevista: 0,
       valorContratado: null, despesasPrevistas: null, observacoes: '',
@@ -115,7 +132,8 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
     setErroForm('');
     setHistorico(null);
     setErroHistorico('');
-    const escala: Escala = valor ? { ...valor, inicio: valor.inicio.slice(0, 16), fim: valor.fim.slice(0, 16) } : {
+    setFimManual(!!valor);
+    const escala: Escala = valor ? aparar(valor) : {
       unidadeId: unidadeInicial(), eventoId: null, inicio: '', fim: '', responsavel: '', situacao: 'PLANEJADA',
       observacoes: '', manobristaIds: [],
     };
@@ -128,11 +146,11 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
   function novoNoDia(dia: string) {
     if (tipo === 'eventos') {
       abrirEvento();
-      setEventoEditado((e) => e && { ...e, inicio: `${dia}T08:00`, fim: `${dia}T18:00` });
+      setEventoEditado((e) => e && { ...e, inicio: `${dia}T08:00`, fim: somarHoras(`${dia}T08:00`, HORAS_FIM_EVENTO) });
     } else {
       abrirEscala();
       setEscalaEditada((e) => {
-        const escala = e && { ...e, inicio: `${dia}T08:00`, fim: `${dia}T18:00` };
+        const escala = e && { ...e, inicio: `${dia}T08:00`, fim: somarHoras(`${dia}T08:00`, HORAS_FIM_ESCALA) };
         escalaAtual.current = escala;
         return escala;
       });
@@ -147,22 +165,50 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
     void buscarEventos(escala);
   }
 
-  // ?detalhe=ID abre o evento ou a escala (links das notificações).
+  /** Detalhe de leitura; o ID fica na URL (?detalhe=) para o link poder ser compartilhado. */
+  const abrirDetalhe = useCallback((alvo: AlvoDetalhe | null) => {
+    setDetalhe(alvo ? { ...alvo, item: aparar(alvo.item as Evento) } as AlvoDetalhe : null);
+    setParametros((p) => {
+      const n = new URLSearchParams(p);
+      if (alvo?.item.id) n.set('detalhe', String(alvo.item.id)); else n.delete('detalhe');
+      return n;
+    }, { replace: true });
+  }, [setParametros]);
+  const abrirDoItem = (item: Evento | Escala) => abrirDetalhe('manobristaIds' in item ? { tipo: 'escala', item } : { tipo: 'evento', item });
+
+  // ?detalhe=ID abre o evento ou a escala (links das notificações e entre evento e escala).
   const idDetalhe = Number(parametros.get('detalhe'));
+  const tipoAlvo = tipo === 'eventos' ? 'evento' : 'escala';
   useEffect(() => {
     if (!Number.isSafeInteger(idDetalhe) || idDetalhe <= 0) return;
+    const atual = detalheAtual.current;
+    if (atual && atual.tipo === tipoAlvo && atual.item.id === idDetalhe) return;
     let ativo = true;
-    const pedido = tipo === 'eventos' ? agendaServico.evento(idDetalhe) : agendaServico.escala(idDetalhe);
-    pedido
-      .then((item) => {
-        if (!ativo) return;
-        if ('manobristaIds' in item) abrirEscala(item);
-        else abrirEvento(item);
-      })
-      .catch((e) => { if (ativo) avisos.erro(e); });
+    const pedido: Promise<AlvoDetalhe> = tipo === 'eventos'
+      ? agendaServico.evento(idDetalhe).then((item) => ({ tipo: 'evento' as const, item }))
+      : agendaServico.escala(idDetalhe).then((item) => ({ tipo: 'escala' as const, item }));
+    pedido.then((alvo) => { if (ativo) abrirDetalhe(alvo); }).catch((e) => { if (ativo) avisos.erro(e); });
     return () => { ativo = false; };
+  }, [idDetalhe, tipo, tipoAlvo, abrirDetalhe]);
+
+  const detalheVisivel = detalhe && detalhe.tipo === tipoAlvo && !eventoEditado && !escalaEditada ? detalhe : null;
+  const navegaveis = useMemo(() => (visao === 'lista' ? itens : []), [visao, itens]);
+  const indiceDetalhe = detalheVisivel ? navegaveis.findIndex((i) => i.id === detalheVisivel.item.id) : -1;
+
+  // J/K trocam de item no detalhe (só quando a lista está na tela).
+  useEffect(() => {
+    if (!detalheVisivel || indiceDetalhe < 0) return;
+    const aoTeclar = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || digitando(e.target) || document.querySelectorAll('[role=dialog]').length > 1) return;
+      const t = e.key.toLowerCase();
+      if (t !== 'j' && t !== 'k') return;
+      const proximo = navegaveis[indiceDetalhe + (t === 'j' ? 1 : -1)];
+      if (proximo) { e.preventDefault(); abrirDoItem(proximo); }
+    };
+    document.addEventListener('keydown', aoTeclar);
+    return () => document.removeEventListener('keydown', aoTeclar);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [idDetalhe, tipo]);
+  }, [detalheVisivel, indiceDetalhe, navegaveis]);
 
   async function verHistorico(id: number) {
     if (carregandoHistorico) return;
@@ -182,7 +228,7 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
     evento.preventDefault();
     if (salvando) return;
     setErroForm('');
-    if (!valor.inicio || !valor.fim || valor.inicio >= valor.fim) {
+    if (!dataHoraValida(valor.inicio) || !dataHoraValida(valor.fim) || valor.inicio >= valor.fim) {
       setErroForm('Informe um horário de término posterior ao início.');
       return;
     }
@@ -193,12 +239,14 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
     setSalvando(true);
     try {
       if ('manobristaIds' in valor) {
-        await agendaServico.salvarEscala(valor);
+        const salva = await agendaServico.salvarEscala(valor);
         setEscalaEditada(null);
+        if (valor.id) setDetalhe({ tipo: 'escala', item: aparar(salva ?? valor) });
         avisos.sucesso('Escala salva.');
       } else {
-        await agendaServico.salvarEvento(valor);
+        const salvo = await agendaServico.salvarEvento(valor);
         setEventoEditado(null);
+        if (valor.id) setDetalhe({ tipo: 'evento', item: aparar(salvo ?? valor) });
         avisos.sucesso('Evento salvo.');
       }
       recarregar();
@@ -212,10 +260,13 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
 
   const ev = eventoEditado;
   const alterarEvento = (mudanca: Partial<Evento>) => setEventoEditado((atual) => (atual ? { ...atual, ...mudanca } : atual));
-  const eventoValido = !!ev && !!ev.nome && !!ev.contratante && !!ev.local && ev.unidadeId !== null && !!ev.inicio && !!ev.fim
+  const eventoValido = !!ev && !!ev.nome && !!ev.contratante && !!ev.local && ev.unidadeId !== null && dataHoraValida(ev.inicio) && dataHoraValida(ev.fim) && ev.inicio < ev.fim
     && !!ev.responsavel && !!ev.situacao && ev.veiculosPrevistos !== null && ev.veiculosPrevistos >= 0
     && ev.capacidade !== null && ev.capacidade >= 0 && ev.equipePrevista !== null && ev.equipePrevista >= 0
     && (ev.valorContratado === null || ev.valorContratado >= 0) && (ev.despesasPrevistas === null || ev.despesasPrevistas >= 0);
+
+  const mudarInicioEvento = (inicio: string) => alterarEvento({ inicio, ...(!fimManual && dataHoraValida(inicio) ? { fim: somarHoras(inicio, HORAS_FIM_EVENTO) } : {}) });
+  const mudarFimEvento = (fim: string) => { setFimManual(true); alterarEvento({ fim }); };
 
   const es = escalaEditada;
   const alterarEscala = (mudanca: Partial<Escala>) => setEscalaEditada((atual) => {
@@ -223,7 +274,9 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
     escalaAtual.current = nova;
     return nova;
   });
-  const escalaValida = !!es && es.unidadeId !== null && !!es.inicio && !!es.fim && !!es.responsavel && !!es.situacao;
+  const mudarInicioEscala = (inicio: string) => alterarEscala({ inicio, ...(!fimManual && dataHoraValida(inicio) ? { fim: somarHoras(inicio, HORAS_FIM_ESCALA) } : {}) });
+  const mudarFimEscala = (fim: string) => { setFimManual(true); alterarEscala({ fim }); };
+  const escalaValida = !!es && es.unidadeId !== null && dataHoraValida(es.inicio) && dataHoraValida(es.fim) && es.inicio < es.fim && !!es.responsavel && !!es.situacao;
 
   return (
     <pf-agenda>
@@ -255,10 +308,10 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
           </label>
           {visao === 'lista' && <>
           <label className="pf-field"><span className="pf-label">De</span>
-            <input className="pf-input" type="date" value={de} onChange={(e) => filtrar(unidade, e.target.value, ate)} />
+            <Calendario><input className="pf-input" type="date" max={ate || undefined} value={de} onChange={(e) => filtrar(unidade, e.target.value, ate)} /></Calendario>
           </label>
           <label className="pf-field"><span className="pf-label">Até</span>
-            <input className="pf-input" type="date" value={ate} onChange={(e) => filtrar(unidade, de, e.target.value)} />
+            <Calendario><input className="pf-input" type="date" min={de || undefined} value={ate} onChange={(e) => filtrar(unidade, de, e.target.value)} /></Calendario>
           </label>
           </>}
         </div>
@@ -267,7 +320,7 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
           <CalendarioAgenda tipo={tipo} unidade={unidade} versao={versao}
             rotuloSituacao={(item) => ROTULOS[item.situacao]}
             tituloDe={(item) => ('nome' in item ? item.nome : `${item.responsavel}${item.manobristaIds.length ? ` · ${item.manobristaIds.length} na equipe` : ''}`)}
-            aoAbrir={(item) => ('nome' in item ? abrirEvento(item) : abrirEscala(item as Escala))}
+            aoAbrir={(item) => abrirDoItem(item as Evento | Escala)}
             aoCriarNoDia={novoNoDia} />
         ) : consulta.tipo === 'carregando' ? (
           <p className="pf-card agenda-estado" role="status">Carregando agenda…</p>
@@ -292,7 +345,7 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
                   {e.valorContratado != null && e.despesasPrevistas != null && <p>Resultado previsto: {moeda(e.valorContratado - e.despesasPrevistas)}</p>}
                   <footer>
                     {e.id && <FinanceiroEvento id={e.id} nome={e.nome} />}
-                    <button type="button" className="pf-btn pf-btn--ghost" onClick={() => abrirEvento(e)}>Ver e editar</button>
+                    <button type="button" className="pf-btn pf-btn--ghost" onClick={() => abrirDoItem(e)}>Ver detalhes</button>
                   </footer>
                 </article>
               ))
@@ -302,7 +355,7 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
                   <div><h2>{s.unidadeId === null ? '—' : nomeUnidade(unidades, s.unidadeId)}</h2><p>Responsável: {s.responsavel}</p></div>
                   <p>{quando(s.inicio)} a {quando(s.fim)}</p>
                   <p>{s.manobristaIds.map((id) => nomeManobrista(manobristas, id)).join(', ')}</p>
-                  <footer><button type="button" className="pf-btn pf-btn--ghost" onClick={() => abrirEscala(s)}>Ver e editar</button></footer>
+                  <footer><button type="button" className="pf-btn pf-btn--ghost" onClick={() => abrirDoItem(s)}>Ver detalhes</button></footer>
                 </article>
               ))}
           </div>
@@ -317,8 +370,26 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
         )}
       </div>
 
+      {detalheVisivel && (
+        <DetalheAgenda alvo={detalheVisivel} aoFechar={() => abrirDetalhe(null)}
+          aoEditar={() => (detalheVisivel.tipo === 'evento' ? abrirEvento(detalheVisivel.item) : abrirEscala(detalheVisivel.item))}
+          aoAbrirEvento={(id) => navegar(`/app/eventos?detalhe=${id}`)} aoAbrirEscala={(id) => navegar(`/app/escalas?detalhe=${id}`)}
+          cabecalho={!isMobile && indiceDetalhe >= 0 && (
+            <>
+              <Dica texto="Anterior" atalho="K" lado="bottom">
+                <button type="button" className="sheet__nav" aria-label="Anterior" disabled={indiceDetalhe <= 0}
+                  onClick={() => abrirDoItem(navegaveis[indiceDetalhe - 1])}><Icone nome="abrir" tamanho={17} className="agenda-seta-cima" /></button>
+              </Dica>
+              <Dica texto="Próximo" atalho="J" lado="bottom">
+                <button type="button" className="sheet__nav" aria-label="Próximo" disabled={indiceDetalhe >= navegaveis.length - 1}
+                  onClick={() => abrirDoItem(navegaveis[indiceDetalhe + 1])}><Icone nome="abrir" tamanho={17} /></button>
+              </Dica>
+            </>
+          )} />
+      )}
+
       {ev && (
-        <Modal titulo={ev.id ? 'Editar evento' : 'Novo evento'} aoFechar={() => setEventoEditado(null)}>
+        <Modal largo titulo={ev.id ? 'Editar evento' : 'Novo evento'} aoFechar={() => setEventoEditado(null)}>
           <form onSubmit={(e) => (eventoValido ? salvar(e, ev) : e.preventDefault())}>
             <div className="grade">
               <label className="pf-field"><span className="pf-label">Nome</span>
@@ -333,10 +404,13 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
                   {unidades.map((u) => <option key={u.id} value={u.id} disabled={u.ativa === false && u.id !== ev.unidadeId}>{u.nome}</option>)}
                 </CampoSelecao>
               </label>
-              <label className="pf-field"><span className="pf-label">Início</span>
-                <input className="pf-input" name="inicio" type="datetime-local" required value={ev.inicio} onChange={(e) => alterarEvento({ inicio: e.target.value })} /></label>
-              <label className="pf-field"><span className="pf-label">Fim</span>
-                <input className="pf-input" name="fim" type="datetime-local" required value={ev.fim} onChange={(e) => alterarEvento({ fim: e.target.value })} /></label>
+            </div>
+            <div className="datas">
+              <SeletorDataHora rotulo="Início" name="inicio" obrigatorio valor={ev.inicio} aoMudar={mudarInicioEvento} />
+              <SeletorDataHora rotulo="Fim" name="fim" obrigatorio valor={ev.fim} aoMudar={mudarFimEvento}
+                referenciaInicio={ev.inicio} sugerido={!fimManual} horasSugeridas={HORAS_FIM_EVENTO} />
+            </div>
+            <div className="grade">
               <label className="pf-field"><span className="pf-label">Responsável</span>
                 <input className="pf-input" name="responsavel" required maxLength={100} value={ev.responsavel} onChange={(e) => alterarEvento({ responsavel: e.target.value })} /></label>
               <label className="pf-field"><span className="pf-label">Situação</span>
@@ -373,7 +447,7 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
       )}
 
       {es && (
-        <Modal titulo={es.id ? 'Editar escala' : 'Nova escala'} aoFechar={() => setEscalaEditada(null)}>
+        <Modal largo titulo={es.id ? 'Editar escala' : 'Nova escala'} aoFechar={() => setEscalaEditada(null)}>
           <form onSubmit={(e) => (escalaValida ? salvar(e, es) : e.preventDefault())}>
             <div className="grade">
               <label className="pf-field"><span className="pf-label">Unidade</span>
@@ -390,10 +464,13 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
                   {es.eventoId && !eventosDaUnidade.length && <option value={es.eventoId}>Evento #{es.eventoId}</option>}
                 </CampoSelecao>
               </label>
-              <label className="pf-field"><span className="pf-label">Início</span>
-                <input className="pf-input" name="inicio" type="datetime-local" required value={es.inicio} onChange={(e) => alterarEscala({ inicio: e.target.value })} /></label>
-              <label className="pf-field"><span className="pf-label">Fim</span>
-                <input className="pf-input" name="fim" type="datetime-local" required value={es.fim} onChange={(e) => alterarEscala({ fim: e.target.value })} /></label>
+            </div>
+            <div className="datas">
+              <SeletorDataHora rotulo="Início" name="inicio" obrigatorio valor={es.inicio} aoMudar={mudarInicioEscala} />
+              <SeletorDataHora rotulo="Fim" name="fim" obrigatorio valor={es.fim} aoMudar={mudarFimEscala}
+                referenciaInicio={es.inicio} sugerido={!fimManual} horasSugeridas={HORAS_FIM_ESCALA} />
+            </div>
+            <div className="grade">
               <label className="pf-field"><span className="pf-label">Responsável</span>
                 <input className="pf-input" name="responsavel" required maxLength={100} value={es.responsavel} onChange={(e) => alterarEscala({ responsavel: e.target.value })} /></label>
               <label className="pf-field"><span className="pf-label">Situação</span>

@@ -1,0 +1,85 @@
+.pf-sdh { display: grid; gap: 6px; min-width: 0; }
+.pf-sdh__rotulo { font-size: 13px; font-weight: 600; color: var(--pf-text); }
+
+.pf-sdh__grupo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px;
+  height: 42px;
+  border: 1px solid var(--pf-border-strong);
+  border-radius: var(--pf-radius-sm);
+  background: var(--pf-surface);
+  font-variant-numeric: tabular-nums;
+  &:hover { border-color: #bcc6d1; }
+  &:focus-within { border-color: var(--pf-blue); box-shadow: var(--pf-focus); }
+  &[data-mais-um-dia='true'] { grid-template-columns: minmax(0, 1fr) 128px; }
+  &[data-invalido='true'] { border-color: var(--pf-danger); box-shadow: 0 0 0 3px rgba(194, 65, 65, .18); }
+  &[data-desabilitado='true'] { background: var(--pf-surface-alt); color: var(--pf-text-muted); cursor: not-allowed; }
+}
+
+.pf-sdh__data {
+  min-width: 0;
+  border-right: 1px solid var(--pf-border);
+  border-radius: var(--pf-radius-sm) 0 0 var(--pf-radius-sm);
+  &:focus-within { background: var(--pf-blue-softer); }
+  pf-calendario { height: 100%; }
+  input {
+    width: 100%; height: 100%; padding: 0 40px 0 12px;
+    border: 0; outline: 0; background: transparent; box-shadow: none;
+    font: inherit; font-size: 14px; color: var(--pf-text);
+    &::-webkit-calendar-picker-indicator { display: none; }
+  }
+}
+
+.pf-sdh__hora {
+  position: relative;
+  display: flex; align-items: center; gap: 6px;
+  min-width: 0; padding: 0 8px 0 10px;
+  border-radius: 0 var(--pf-radius-sm) var(--pf-radius-sm) 0;
+  color: var(--pf-text-muted);
+  &:focus-within { background: var(--pf-blue-softer); }
+  input {
+    flex: 1; min-width: 0; width: 100%; height: 100%; padding: 0;
+    border: 0; outline: 0; background: transparent;
+    font: inherit; font-size: 14px; color: var(--pf-text);
+    &:disabled { cursor: not-allowed; color: var(--pf-text-muted); }
+  }
+}
+
+.pf-sdh__chip {
+  flex: none; padding: 1px 6px; border-radius: 999px;
+  background: var(--pf-blue-soft); color: var(--pf-blue-press);
+  font-size: 11px; font-weight: 600; white-space: nowrap;
+}
+
+.pf-sdh__legenda { min-height: 0; font-size: 12px; color: var(--pf-text-muted); }
+.pf-sdh__legenda:empty { display: none; }
+.pf-sdh__aviso { color: #8a5a00; }
+.pf-sdh .pf-error { margin: 0; }
+
+.pf-sdh__sr {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+
+/* Lista de horas (reaproveita o visual do Seletor). */
+pf-seletor {
+  .pf-seletor__painel--hora { width: 132px; min-width: 132px; max-height: 288px; transform: none; }
+  .pf-seletor__painel--hora .pf-seletor__lista { min-height: 0; }
+  .pf-seletor__painel--folha.pf-seletor__painel--hora { width: auto; min-width: 0; max-height: 72dvh; animation: pf-sdh-sobe .22s ease-out; }
+  .pf-seletor__opcao { font-variant-numeric: tabular-nums; }
+  .pf-seletor__opcao--atual { box-shadow: inset 0 0 0 1px var(--pf-accent-dark); }
+  .pf-sdh__campo-folha {
+    display: block; width: 100%; height: 46px; margin: 0 0 6px; padding: 0 12px;
+    border: 1px solid var(--pf-border-strong); border-radius: var(--pf-radius-sm);
+    font: inherit; font-size: 16px; font-variant-numeric: tabular-nums; color: var(--pf-text);
+    &:focus { outline: none; border-color: var(--pf-blue); box-shadow: var(--pf-focus); }
+  }
+}
+@keyframes pf-sdh-sobe { from { transform: translateY(100%); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { pf-seletor .pf-seletor__painel--hora { animation: none; } }
+
+@media (max-width: 767px) {
+  .pf-sdh__grupo { grid-template-columns: minmax(0, 1fr) 104px; height: 46px; &[data-mais-um-dia='true'] { grid-template-columns: minmax(0, 1fr) 140px; } }
+  .pf-sdh__data input, .pf-sdh__hora input { font-size: 16px; }
+  .pf-sdh__data pf-calendario .gatilho { width: 44px; height: 44px; right: 0; }
+}
