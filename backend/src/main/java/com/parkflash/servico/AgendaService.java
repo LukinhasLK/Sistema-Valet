@@ -10,6 +10,9 @@ import com.parkflash.notificacao.EventosNotificacao;
 import com.parkflash.notificacao.CategoriaNotificacao;
 import java.util.UUID;
 import com.parkflash.web.dto.AgendaDto.*;
+import com.parkflash.google.ItemAgendaAlterado;
+import com.parkflash.google.TipoItemAgenda;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Service;
@@ -31,8 +34,11 @@ public class AgendaService {
     private final JdbcClient jdbc;
     private final UnidadeRepository unidades;
     private final EventosNotificacao notificacoes;
+    private final ApplicationEventPublisher eventos;
 
-    public AgendaService(JdbcClient jdbc, UnidadeRepository unidades, EventosNotificacao notificacoes) {
+    public AgendaService(JdbcClient jdbc, UnidadeRepository unidades, EventosNotificacao notificacoes,
+                         ApplicationEventPublisher eventos) {
+        this.eventos = eventos;
         this.jdbc = jdbc;
         this.unidades = unidades;
         this.notificacoes = notificacoes;
@@ -111,7 +117,10 @@ public class AgendaService {
                 .param("responsavel", pedido.responsavel().strip()).param("contrato", pedido.valorContratado(), Types.DECIMAL)
                 .param("despesas", pedido.despesasPrevistas(), Types.DECIMAL).param("situacao", pedido.situacao().name())
                 .param("obs", pedido.observacoes(), Types.VARCHAR);
-        return buscarEvento(salvar(id, comando), false);
+        long salvo = salvar(id, comando);
+        // Cancelar também passa por aqui (situação CANCELADO). O Google só é tocado depois do commit.
+        eventos.publishEvent(new ItemAgendaAlterado(TipoItemAgenda.EVENTO, salvo));
+        return buscarEvento(salvo, false);
     }
 
     @Transactional
@@ -176,6 +185,7 @@ public class AgendaService {
                 .param("equipe", equipe.stream().map(String::valueOf).collect(Collectors.joining(",")))
                 .param("evento", pedido.eventoId(), Types.BIGINT).param("responsavel", pedido.responsavel().strip())
                 .param("obs", pedido.observacoes(), Types.VARCHAR).update();
+        eventos.publishEvent(new ItemAgendaAlterado(TipoItemAgenda.ESCALA, salvo));
         var depois = buscarEscala(salvo, false);
         if (atual != null && (!atual.equals(depois) || !new HashSet<>(antes).equals(new HashSet<>(equipe)))) {
             notificacoes.registrar(CategoriaNotificacao.ESCALA_ALTERADA, salvo + ":" + UUID.randomUUID(),
