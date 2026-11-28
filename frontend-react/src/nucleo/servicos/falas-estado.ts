@@ -74,6 +74,8 @@ export interface MemoriaFalas {
   faixas: number;
   /** Último balão, faixa ou aceno de urgência (epoch ms): o intervalo de 15 min vale para os três. */
   ultimoEm: number;
+  /** Falas "1x para sempre" (chave `sempre`): o dia em que foram ditas (para seguirem no histórico do próprio dia). */
+  ditasEm?: Record<string, string>;
 }
 
 type Mapa = Record<string, MemoriaFalas>;
@@ -99,6 +101,7 @@ export const memoriaServico = {
     gravar(usuario, {
       ...m,
       ditas: { ...m.ditas, [fala.id]: fala.chave },
+      ditasEm: fala.chave === 'sempre' ? { ...m.ditasEm, [fala.id]: diaSP(agora) } : m.ditasEm,
       baloes: m.baloes + (canal === 'balao' ? 1 : 0),
       faixas: m.faixas + (canal === 'faixa' ? 1 : 0),
       ultimoEm: agora,

@@ -157,7 +157,7 @@ export function AjudantePerdidinho({ variante, aoMudarGaveta }: Props) {
   const naoLidas = avisos.total ?? 0;
   // Falas do Perdidinho (na barra no desktop, faixa no celular): só em momento livre, uma por vez.
   const bloqueadoParaFala = campoFocado || tourAtivo || conviteAberto || convitePendente || paletaAberta || aberto || comPresenca;
-  const { falas, itensAtencao } = useMotorDeFalas({ canal: barra ? 'balao' : 'faixa', pathname, bloqueado: bloqueadoParaFala });
+  const { falas, itensAtencao } = useMotorDeFalas({ canal: barra ? 'balao' : 'faixa', pathname, bloqueado: bloqueadoParaFala, painelAberto: aberto });
   const falaAtiva = useFalaAtiva((s) => s.ativa);
   const itens = useMemo(
     () => (itensAtencao.length ? [...itensServidor, ...itensAtencao].sort((a, b) => ORDEM_NIVEL[a.nivel] - ORDEM_NIVEL[b.nivel]) : itensServidor),

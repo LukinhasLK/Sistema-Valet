@@ -25,6 +25,7 @@ import { nomeUnidade, useUnidades } from '../../nucleo/estado/unidades';
 import { AcaoFicha, Ficha, MODALIDADES_CUSTO, RegistroFicha, SituacaoFicha } from '../../nucleo/modelos';
 import { calcLiquidoCartao, calcTaxaDescontada, calcTotalDespesas, calcTotalDiarias } from '../../nucleo/servicos/calc';
 import { falaEventos, useFalaEvento } from '../../nucleo/servicos/falas-estado';
+import { fichaForaDoPadrao, textoForaDoPadrao } from '../../nucleo/servicos/falas-mes';
 import { notificacoesServico } from '../../nucleo/servicos/notificacoes';
 import { MESES, TODAS_UNIDADES } from '../../nucleo/servicos/periodo';
 import { podeAcessar } from '../../nucleo/servicos/permissoes';
@@ -166,6 +167,12 @@ export default function ListaFichas() {
     if (!unidade) return null;
     return `Ficha de ${unidade} lançada: ${lancada.carros} ${lancada.carros === 1 ? 'carro' : 'carros'}. Bom trabalho!`;
   }, [lancada, unidades]);
+
+  // Fala 7: ficha PRONTA com muito menos carros que o habitual (mesmo dia da semana, unidade e turno), no detalhe da conferência.
+  const foraDoPadrao = useMemo(
+    () => (detalhe && podeEditar && situacaoDe(detalhe) === 'PRONTA' ? fichaForaDoPadrao(detalhe, todas) : null),
+    [detalhe, podeEditar, todas],
+  );
 
   // Leva o foco à etapa aberta (ou às ações) depois que ela aparece na tela.
   useEffect(() => {
@@ -611,6 +618,10 @@ export default function ListaFichas() {
                 <span className="talao__nota">{detalhe.fichasCanceladas} cancelado{detalhe.fichasCanceladas === 1 ? '' : 's'}</span>
               </div>
             </div>
+
+            {foraDoPadrao && (
+              <PerdidinhoDiz humor="pensando" tamanho={40} anunciar={false} reduzirMovimento={reduzido()} texto={textoForaDoPadrao(foraDoPadrao)} />
+            )}
 
             <dl className="det">
               <div className="det__linha"><dt>Situação</dt><dd>{ROTULO_SITUACAO_FILTRO[situacaoDe(detalhe)]}</dd></div>

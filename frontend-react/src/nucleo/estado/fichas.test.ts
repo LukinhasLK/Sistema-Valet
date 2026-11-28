@@ -1,6 +1,6 @@
 import { Ficha } from '../modelos';
 import { apiFalsa } from '../../testes/api-falsa';
-import { diariasPorManobrista, filtrarFichas, fichasServico, resumirFichas, resumoMensal, useFichas } from './fichas';
+import { diariasPorManobrista, filtrarFichas, fichasServico, melhorDiaDaSemana, piorDiaDaSemana, resumirFichas, resumoMensal, useFichas } from './fichas';
 
 const base: Omit<Ficha, 'id'> = {
   data: '2030-03-10', unidadeId: 1, turno: 'noite', fichaInicio: 1, fichaFim: 41, fichasCanceladas: 0, totalCarros: 40,
@@ -80,5 +80,22 @@ describe('fichas', () => {
     const fichas = filtrarFichas([{ ...base, id: 1 }], { mes: 3, ano: 2030, unidadeId: 1 });
     expect(fichas.length).toBe(1);
     expect(resumirFichas(fichas).liquido).toBe(828);
+  });
+});
+
+describe('melhor e pior dia da semana', () => {
+  // 2030-03-10 é domingo; 2030-03-12, terça; 2030-03-13, quarta.
+  const f = (id: number, data: string, totalBruto: number, situacao: Ficha['situacao'] = 'FECHADA'): Ficha => ({ ...base, id, data, totalBruto, situacao });
+  it('piorDia é o de menor bruto entre os dias que tiveram ficha; melhorDia o de maior', () => {
+    const fichas = [f(1, '2030-03-10', 500), f(2, '2030-03-12', 100), f(3, '2030-03-13', 300)];
+    expect(melhorDiaDaSemana(fichas)).toEqual({ dia: 'Domingo', total: 500 });
+    expect(piorDiaDaSemana(fichas)).toEqual({ dia: 'Terça-feira', total: 100 });
+  });
+  it('ignora CANCELADA e devolve nulo sem fichas válidas', () => {
+    const fichas = [f(1, '2030-03-10', 500), f(2, '2030-03-12', 5, 'CANCELADA')];
+    expect(piorDiaDaSemana(fichas)).toEqual({ dia: 'Domingo', total: 500 });
+    expect(piorDiaDaSemana([])).toBeNull();
+    expect(piorDiaDaSemana([f(1, '2030-03-12', 5, 'CANCELADA')])).toBeNull();
+    expect(melhorDiaDaSemana([f(1, '2030-03-12', 5, 'CANCELADA')])).toBeNull();
   });
 });
