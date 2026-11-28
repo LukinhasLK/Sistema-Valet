@@ -12,6 +12,7 @@ import { useIsMobile } from '../../nucleo/estado/layout';
 import { unidadesServico, useUnidades } from '../../nucleo/estado/unidades';
 import { Unidade } from '../../nucleo/modelos';
 import { EstadoVazio } from '../../compartilhado/EstadoVazio';
+import { idAgendaGoogleValido } from './agendaGoogle';
 import './unidades.scss';
 
 export default function Unidades() {
@@ -22,15 +23,16 @@ export default function Unidades() {
   const [paraDesativar, setParaDesativar] = useState<Unidade | null>(null);
   const [paraExcluir, setParaExcluir] = useState<Unidade | null>(null);
   const [recusada, setRecusada] = useState<{ unidade: Unidade; mensagem: string } | null>(null);
-  const f = useFormulario({ nome: '', endereco: '', telefone: '', ativa: true }, (v) => ({
+  const f = useFormulario({ nome: '', endereco: '', telefone: '', ativa: true, googleCalendarId: '' }, (v) => ({
     nome: !v.nome,
     endereco: !v.endereco,
     telefone: !telefoneValido(v.telefone),
+    googleCalendarId: !idAgendaGoogleValido(v.googleCalendarId),
   }));
 
   function abrir(unidade?: Unidade) {
     setEditando(unidade ?? null);
-    f.resetar({ nome: unidade?.nome ?? '', endereco: unidade?.endereco ?? '', telefone: unidade?.telefone ?? '', ativa: unidade?.ativa ?? true });
+    f.resetar({ nome: unidade?.nome ?? '', endereco: unidade?.endereco ?? '', telefone: unidade?.telefone ?? '', ativa: unidade?.ativa ?? true, googleCalendarId: unidade?.googleCalendarId ?? '' });
     setFormAberto(true);
   }
 
@@ -41,7 +43,7 @@ export default function Unidades() {
       return;
     }
     try {
-      await unidadesServico.salvarUnidade({ ...f.valores, id: editando?.id });
+      await unidadesServico.salvarUnidade({ ...f.valores, googleCalendarId: f.valores.googleCalendarId.trim() || null, id: editando?.id });
       setFormAberto(false);
       avisos.sucesso('Unidade salva.');
     } catch (erro) {
@@ -164,6 +166,15 @@ export default function Unidades() {
               <label className="pf-label" htmlFor="u-telefone">Telefone</label>
               <input id="u-telefone" type="tel" placeholder="(11) 0000-0000" {...f.campo('telefone', { mascara: 'telefone' })} />
               {f.invalido('telefone') && <span className="pf-error">Telefone com DDD (10 ou 11 dígitos).</span>}
+            </div>
+            <div className="pf-field">
+              <label className="pf-label" htmlFor="u-google">ID da agenda do Google (opcional)</label>
+              <input id="u-google" type="text" placeholder="exemplo@group.calendar.google.com" autoComplete="off"
+                autoCapitalize="none" spellCheck={false} aria-describedby="u-google-ajuda" {...f.campo('googleCalendarId')} />
+              {f.invalido('googleCalendarId') && <span className="pf-error">Use o ID da agenda, como abc123@group.calendar.google.com.</span>}
+              <span id="u-google-ajuda" className="campo-ajuda">
+                No Google Agenda: Configurações da agenda → Integrar agenda → ID da agenda. Compartilhe a agenda com o e-mail do Park Flash.
+              </span>
             </div>
             {editando && (
               <>
