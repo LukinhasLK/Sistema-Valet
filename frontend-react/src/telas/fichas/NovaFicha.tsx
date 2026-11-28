@@ -20,7 +20,7 @@ import {
   calcLiquidoCartao, calcSaldoFinal, calcTaxaDescontada, calcTotalBruto, calcTotalCarros, calcTotalDespesas, calcTotalDiarias,
 } from '../../nucleo/servicos/calc';
 import {
-  MotivoFicha, resumirMotivos, textoSaldo, textoSemForma, textoSemRecebimento, textoTicketAnterior, textoTicketMenor, ultimaFichaAntes,
+  avisoDaData, MotivoFicha, resumirMotivos, textoSaldo, textoSemForma, textoSemRecebimento, textoTicketAnterior, textoTicketMenor, ultimaFichaAntes,
 } from '../../nucleo/servicos/falas';
 import type { Forma, TipoPix } from '../../nucleo/servicos/pagamentos-manobristas';
 import { hojeIso } from '../../nucleo/servicos/periodo';
@@ -374,6 +374,9 @@ export default function NovaFicha() {
   if (mostrarAvisosDeValor && saldoFinal < 0) {
     avisosFala.push({ texto: textoSaldo(saldoFinal), campo: '[name="valorDinheiro"]', etapa: 3, bloqueia: false, anunciar: false });
   }
+  // Data antiga ou no futuro: só na ficha nova (editar uma ficha antiga é normal).
+  const textoData = !emEdicao && v.data && !f.erros.data ? avisoDaData(v.data, hojeIso()) : null;
+  if (textoData) avisosFala.push({ texto: textoData, campo: '#data', etapa: 0, bloqueia: false });
   if (f.tocados.fichaInicio && !f.erros.fichaInicio && ultimaDaUnidade && nomeUnidadeAtual && v.fichaInicio !== null && ultimaDaUnidade.fichaFim !== v.fichaInicio) {
     avisosFala.push({ texto: textoTicketAnterior(nomeUnidadeAtual, ultimaDaUnidade.fichaFim), campo: '[name="fichaInicio"]', etapa: 1, bloqueia: false });
   }

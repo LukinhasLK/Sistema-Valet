@@ -259,6 +259,22 @@ export const textoSaldo = (saldo: number) => `O saldo ficou ${moeda(saldo)}. Se 
 export const textoSemRecebimento = (carros: number) => `Nenhum recebimento lançado para ${carros} ${plural(carros, 'carro', 'carros')}. Confere?`;
 export const textoTicketAnterior = (unidade: string, fim: number) => `A última ficha de ${unidade} terminou no ticket ${fim}.`;
 
+/** Aviso da data: a partir de quantos dias atrás a data da ficha nova merece um "confere?". */
+export const DATA_ANTIGA_DIAS = 3;
+
+/**
+ * Aviso (não bloqueia) para a data de uma ficha nova: antiga demais (mais de `DATA_ANTIGA_DIAS` dias atrás) ou no futuro.
+ * Data de outro ano aparece com o ano; do mesmo ano, só dia/mês. Data dentro do normal: null.
+ */
+export function avisoDaData(data: string, hoje: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return null;
+  const dias = diasEntre(data, hoje);
+  const curta = data.slice(0, 4) === hoje.slice(0, 4) ? formatarData(data).slice(0, 5) : formatarData(data);
+  if (dias < 0) return `A data ${curta} ainda não chegou. Confere?`;
+  if (dias > DATA_ANTIGA_DIAS) return `Essa ficha é de ${curta}, ${dias} dias atrás. Confere a data?`;
+  return null;
+}
+
 /** A primeira fala + "e mais N". Sem motivos, nada. */
 export function resumirMotivos(motivos: MotivoFicha[]): { texto: string; primeiro: MotivoFicha } | null {
   if (!motivos.length) return null;
