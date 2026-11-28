@@ -1,0 +1,437 @@
+/*
+ * Demo "Do Park Flash ao celular" (DemoGoogleCalendar.tsx), classes dgc__*, dentro do palco
+ * (palco-perdidinho.scss). Tudo no estilo Park Flash: o painel do passo 3 é neutro (cartão branco
+ * com borda e o ícone oficial de 20 px) e o celular é genérico (retângulo arredondado, sem notch nem
+ * marca). Nada de cores, grade, fonte ou barras do Google.
+ *
+ * Movimento (só transform/opacity):
+ * - troca de passo: herdada do palco, 220 ms aqui (a demo é de ação: mais curta que a apresentação);
+ * - "Salvo", link gerado, "Assinado" e detalhe aberto: aparecem em 180 ms (feedback da ação);
+ * - momento assinatura (passo 4): o evento entra na agenda do celular, 12 px → 0 em 320 ms, e um
+ *   check discreto confirma (continuidade: é o mesmo evento escolhido no passo 1). Uma vez, sem loop.
+ * - cartões e botões: scale(.98) em 120 ms no :active.
+ * Reduzir movimento: sem deslocamento nem escala; só opacity curta, check já no lugar.
+ */
+
+$dgc-curva: var(--pf-ease-out, cubic-bezier(.22, 1, .36, 1));
+$dgc-suave: color-mix(in srgb, var(--pf-text) 30%, var(--pf-text-muted));
+$dgc-desligado: color-mix(in srgb, var(--pf-text) 15%, var(--pf-text-muted));
+$dgc-coluna: 520px;
+/* Cores dos itens da agenda: as mesmas do exemplo da página (AgendaExemplo). */
+$dgc-escala-fundo: #edf7f2;
+$dgc-escala-borda: #1b8a5a;
+
+.dgc {
+  .palco__quadro {
+    animation-duration: 220ms;
+    /* Altura do passo mais alto (4, com o celular): trocar de passo não empurra a página. */
+    min-height: 520px;
+  }
+}
+
+.dgc__titulo {
+  margin: 0;
+  font-family: var(--pf-font-display);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  line-height: 1.3;
+  border-radius: 6px;
+  &:focus { outline: none; }
+  &:focus-visible { outline: 2px solid var(--pf-blue); outline-offset: 4px; }
+}
+
+.dgc__dado {
+  margin: 0;
+  font-size: 14px;
+  color: $dgc-suave;
+  strong { color: var(--pf-text); }
+}
+
+.dgc__dica,
+.dgc__nota {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: $dgc-suave;
+  text-wrap: pretty;
+}
+.dgc__nota { width: min(100%, $dgc-coluna); }
+
+.dgc__acoes,
+.dgc__fim { display: flex; flex-wrap: wrap; gap: 10px; }
+.dgc__acoes { animation: dgc-aparece 180ms $dgc-curva both; }
+
+.dgc__acao.pf-btn { min-height: 44px; padding: 0 18px; }
+.dgc__acao.pf-btn:disabled {
+  border-color: var(--pf-border-strong);
+  background: var(--pf-surface-alt);
+  color: $dgc-desligado;
+  box-shadow: none;
+  opacity: 1;
+}
+
+/* Passo 1: cartões de evento (botões com aria-pressed) ----------------------------------------- */
+.dgc__eventos {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+}
+
+.dgc__evento {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 14px 14px 12px;
+  border: 1px solid var(--pf-border);
+  border-radius: 12px;
+  background: var(--pf-surface, #fff);
+  box-shadow: var(--pf-shadow-sm);
+  color: var(--pf-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--pf-dur-fast) ease,
+    background-color var(--pf-dur-fast) ease,
+    box-shadow var(--pf-dur-fast) ease,
+    transform 120ms $dgc-curva;
+
+  &:hover:not([aria-pressed='true']) { border-color: var(--pf-border-strong); }
+  &:active { transform: scale(.98); }
+
+  /* Escolhido: borda azul de 2 px (sem mexer no tamanho) e fundo azul bem claro. */
+  &[aria-pressed='true'] {
+    border-color: var(--pf-blue);
+    background: var(--pf-blue-softer);
+    box-shadow: inset 0 0 0 1px var(--pf-blue);
+  }
+}
+
+.dgc__evento-nome {
+  /* Espaço para o "Salvo" no canto, sem o nome passar por baixo. */
+  padding-right: 64px;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.dgc__evento-quando { font-size: 13px; font-weight: 600; color: var(--pf-text); font-variant-numeric: tabular-nums; }
+.dgc__evento-local { font-size: 13px; color: $dgc-suave; overflow-wrap: anywhere; }
+
+.dgc__evento-situacao {
+  justify-self: start;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--pf-success-soft);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--pf-success-ink);
+  [data-situacao='provisorio'] > & {
+    padding: 1px 7px;
+    border: 1px dashed rgba(24, 106, 157, .55);
+    background: var(--pf-surface, #fff);
+    color: var(--pf-blue-press);
+  }
+}
+
+.dgc__evento-salvo {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px 2px 6px;
+  border-radius: 999px;
+  background: var(--pf-blue);
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+  animation: dgc-surge 180ms $dgc-curva both;
+}
+
+/* Passo 2: link gerado ---------------------------------------------------------------------- */
+.dgc__link {
+  display: grid;
+  gap: 6px;
+  width: min(100%, $dgc-coluna);
+  animation: dgc-aparece 180ms $dgc-curva both;
+}
+
+.dgc__rotulo { font-size: 13px; font-weight: 600; color: var(--pf-text); }
+
+.dgc__link-linha {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dgc__link-campo {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--pf-border-strong);
+  border-radius: 10px;
+  background: var(--pf-surface-alt);
+  color: var(--pf-text);
+  /* 16 px: o iOS não dá zoom ao focar. */
+  font: inherit;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  &::placeholder { color: $dgc-suave; opacity: 1; }
+  &:focus-visible { border-color: var(--pf-blue); outline-offset: 1px; }
+}
+
+:is(.dgc__copiar, .dgc__colar).pf-btn {
+  flex: none;
+  min-height: 44px;
+  padding: 0 14px;
+}
+.dgc__copiar.pf-btn[data-copiado] {
+  border-color: transparent;
+  background: var(--pf-success-soft);
+  color: var(--pf-success-ink);
+}
+
+/* Passo 3: painel neutro "No Google Calendar" (estilo Park Flash, não a tela do Google) ----------- */
+.dgc__painel {
+  display: grid;
+  gap: 8px;
+  width: min(100%, $dgc-coluna);
+  padding: 14px 16px 16px;
+  border: 1px solid var(--pf-border);
+  border-radius: 12px;
+  background: var(--pf-surface, #fff);
+  box-shadow: var(--pf-shadow-sm);
+}
+
+.dgc__painel-cabeca {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--pf-border);
+  img { flex: none; width: 20px; height: 20px; }
+}
+.dgc__painel-titulo { margin: 0; font-size: 14px; font-weight: 600; color: var(--pf-text); }
+
+.dgc__adicionar.pf-btn { justify-self: start; margin-top: 4px; }
+
+.dgc__assinado {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+  min-height: 44px;
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--pf-success-ink);
+  animation: dgc-aparece 180ms $dgc-curva both;
+}
+
+/* Passo 4: celular genérico com a agenda do dia (moldura comum em palco-perdidinho.scss) --------------- */
+.dgc__celular { min-height: 320px; padding: 16px 12px 20px; }
+
+.dgc__celular-dia {
+  margin: 0 0 10px;
+  padding: 0 4px 8px;
+  border-bottom: 1px solid var(--pf-border);
+  font-size: 13px;
+  font-weight: 700;
+  color: $dgc-suave;
+}
+
+.dgc__agenda {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dgc__item {
+  --item-fundo: var(--pf-blue-soft);
+  --item-borda: var(--pf-blue);
+  border-radius: 8px;
+  background: var(--item-fundo);
+  box-shadow: inset 3px 0 0 var(--item-borda);
+
+  &[data-tipo='escala'] { --item-fundo: #{$dgc-escala-fundo}; --item-borda: #{$dgc-escala-borda}; }
+  /* Provisório: tracejado, "a confirmar" (como no exemplo da semana). */
+  &[data-tipo='provisorio'] {
+    --item-fundo: var(--pf-surface, #fff);
+    border: 1px dashed rgba(24, 106, 157, .45);
+    border-left: 3px dashed var(--pf-blue);
+    box-shadow: none;
+  }
+}
+
+.dgc__item-botao {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 9px 34px 9px 13px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: var(--pf-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--pf-dur-fast) ease;
+  &:hover { background: rgba(16, 40, 63, .03); }
+  &:focus-visible { outline-offset: 1px; }
+
+  /* Chevron que gira ao abrir (só transform). */
+  &::after {
+    content: '';
+    position: absolute;
+    right: 14px;
+    bottom: 14px;
+    width: 7px;
+    height: 7px;
+    border-right: 2px solid $dgc-suave;
+    border-bottom: 2px solid $dgc-suave;
+    transform: rotate(45deg);
+    transition: transform var(--pf-dur-base) $dgc-curva;
+  }
+  &[aria-expanded='true']::after { transform: translateY(3px) rotate(225deg); }
+}
+
+.dgc__item-titulo { font-size: 13.5px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.dgc__item-quando { font-size: 12.5px; font-weight: 600; color: var(--pf-text); font-variant-numeric: tabular-nums; }
+.dgc__item-local { font-size: 12.5px; color: $dgc-suave; overflow-wrap: anywhere; }
+
+/* Check discreto: "chegou" (o evento escolhido no passo 1). */
+.dgc__item-check {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--pf-success);
+  color: #fff;
+  svg { width: 12px; height: 12px; }
+}
+
+.dgc__detalhe {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 2px 13px 10px;
+  font-size: 12.5px;
+  animation: dgc-aparece 180ms $dgc-curva both;
+
+  &[hidden] { display: none; }
+  > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 5px 0;
+    border-top: 1px solid rgba(16, 40, 63, .08);
+  }
+  dt { color: $dgc-suave; }
+  dd { margin: 0; font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+}
+
+/* Momento assinatura: o evento entra na agenda (12 px → 0, 320 ms), depois que o quadro assentou;
+   a escala vem 80 ms atrás; o check confirma por último. */
+@media (prefers-reduced-motion: no-preference) {
+  .dgc[data-passo='4'] .dgc__item {
+    animation: dgc-chega 320ms $dgc-curva 160ms both;
+    & + .dgc__item { animation-delay: 240ms; }
+  }
+  .dgc[data-passo='4'] .dgc__item-check { animation: dgc-check 220ms $dgc-curva 420ms both; }
+}
+
+/* Pontos no centro do rodapé, fixos: "Recomeçar" aparece à direita sem empurrá-los. */
+.dgc .palco__controles { position: relative; }
+.dgc .palco__pontos {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+.dgc .palco__progresso { text-align: left; }
+
+/* Responsivo ------------------------------------------------------------------------------------ */
+@media (max-width: 960px) {
+  .dgc__eventos { grid-template-columns: minmax(0, 1fr); }
+  /* Cartões empilhados: o passo 1 com "Próximo" passa a ser o mais alto. */
+  .dgc .palco__quadro { min-height: 540px; }
+}
+
+@media (max-width: 640px) {
+  /* Fala mais longa: 3 linhas em 360–414 px (4 em 320). O quadro não desce quando a fala muda. */
+  .dgc .palco__guia { min-height: 107px; }
+  .dgc .palco__quadro { min-height: 520px; }
+  .dgc__eventos { gap: 10px; }
+  .dgc__evento { padding: 12px 14px; }
+  .dgc__link-linha { flex-wrap: wrap; }
+  .dgc__link-campo { flex-basis: 100%; }
+  :is(.dgc__copiar, .dgc__colar).pf-btn { flex: 1 1 auto; justify-content: center; }
+  .dgc__acoes,
+  .dgc__fim { width: 100%; }
+  :is(.dgc__acoes, .dgc__fim) .dgc__acao.pf-btn { flex: 1 1 auto; justify-content: center; }
+  .dgc__adicionar.pf-btn { justify-self: stretch; justify-content: center; }
+  .dgc__painel { padding: 12px 14px 14px; }
+  .dgc__celular { width: 100%; max-width: 300px; }
+}
+
+@media (max-width: 359px) {
+  .dgc .palco__guia { min-height: 128px; }
+}
+
+/* Reduzir movimento: sem deslocamento nem escala. ------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  .dgc__evento:active { transform: none; }
+  .dgc__evento-salvo,
+  .dgc__link,
+  .dgc__acoes,
+  .dgc__assinado,
+  .dgc__detalhe { animation: dgc-aparece-plano 120ms linear both; }
+  .dgc__item-botao::after { transition: none; }
+}
+
+@keyframes dgc-aparece {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes dgc-aparece-plano {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes dgc-surge {
+  from { opacity: 0; transform: scale(.85); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes dgc-chega {
+  from { opacity: 0; transform: translateY(-12px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes dgc-check {
+  from { opacity: 0; transform: scale(.5); }
+  to { opacity: 1; transform: none; }
+}

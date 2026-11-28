@@ -1,0 +1,454 @@
+/*
+ * "O turno pelo Perdidinho" (ApresentacaoPerdidinho.tsx), classes apr__*, dentro do palco
+ * (palco-perdidinho.scss). O quadro é uma janela de proporção fixa com miniaturas em HTML/CSS que
+ * lembram as telas reais (dados fictícios). O visitante só assiste e navega: nada aqui é campo.
+ *
+ * Movimento (só transform/opacity):
+ * - troca de cena: a cena sai em 140 ms (data-saindo no quadro) e a nova entra em 240 ms,
+ *   opacity + 8 px, ease-out (continuidade);
+ * - cena 1: o "140 carros" aparece 260 ms depois da ficha (a conta "sai sozinha": causa → efeito);
+ * - cena 3 (momento assinatura): a ficha abre e, 300 ms depois, o componente a fecha; o rasgo e o
+ *   carimbo são os da FichaPapel (aqui só posicionamos o carimbo);
+ * - autoplay: .apr__linha preenche o ponto ativo em 7 s (orientar), linear; pausada fora do autoplay.
+ * Reduzir movimento: troca instantânea, ficha já fechada (sem carimbo animado), sem a linha
+ * (o componente mostra "Assistindo · n de 7").
+ */
+
+$apr-curva: var(--pf-ease-out, cubic-bezier(.22, 1, .36, 1));
+$apr-suave: color-mix(in srgb, var(--pf-text) 30%, var(--pf-text-muted));
+$apr-coluna: 440px;
+
+/* Quadro e cena ------------------------------------------------------------------------------- */
+.apr {
+  /* Na apresentação a guia é um pouco mais larga: o Perdidinho tem 112 px e o balão vem abaixo. */
+  --palco-coluna-guia: minmax(240px, 288px);
+
+  /* O quadro não troca de nó; quem entra e sai é a cena (.apr__cena, com key). */
+  .palco__quadro {
+    animation: none;
+    /* Janela de proporção fixa; se uma cena precisar de mais, cresce (nunca corta). */
+    aspect-ratio: 16 / 9;
+    /* Piso: a cena mais alta (resumo da conferência) cabe mesmo nas colunas mais estreitas do desktop. */
+    min-height: 480px;
+  }
+}
+
+.apr__cena {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+  animation: palco-entra 240ms $apr-curva both;
+}
+
+.apr__titulo {
+  margin: 0;
+  font-family: var(--pf-font-display);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  line-height: 1.3;
+  border-radius: 6px;
+  &:focus { outline: none; }
+  &:focus-visible { outline: 2px solid var(--pf-blue); outline-offset: 4px; }
+}
+
+/* A miniatura da tela: centrada no espaço que sobra abaixo do título. Alinhada pelo topo do bloco,
+   para que nada mude de lugar quando a ficha fecha. */
+.apr__tela {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  width: 100%;
+  min-width: 0;
+  /* Miniatura, não tela de verdade: nada de cursor de texto nem seleção acidental ao clicar para pausar. */
+  user-select: none;
+  > * { width: min(100%, $apr-coluna); }
+}
+
+/* Cartão branco comum das miniaturas. */
+%apr-cartao {
+  border: 1px solid var(--pf-border);
+  border-radius: 12px;
+  background: var(--pf-surface, #fff);
+  box-shadow: var(--pf-shadow-sm);
+}
+
+/* Linhas rótulo/valor das miniaturas. */
+%apr-linhas {
+  margin: 0;
+  overflow: hidden;
+  > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 8px 16px;
+    font-size: 14px;
+    & + div { border-top: 1px solid var(--pf-border); }
+  }
+  dt { color: $apr-suave; }
+  dd { margin: 0; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+}
+
+/* Cena 1: nova ficha no celular -------------------------------------------------------------------- */
+.apr .apr__tela > .apr__celular { width: min(100%, 280px); }
+.apr__celular {
+  display: grid;
+  gap: 8px;
+  padding: 14px 12px 16px;
+}
+
+.apr__celular-topo {
+  margin: 0 0 2px;
+  padding: 0 4px 8px;
+  border-bottom: 1px solid var(--pf-border);
+  font-size: 13px;
+  font-weight: 700;
+  color: $apr-suave;
+}
+
+/* Campo desenhado (não é input): rótulo à esquerda, valor à direita. */
+.apr__campo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--pf-border-strong);
+  border-radius: 10px;
+  background: var(--pf-surface-alt);
+  font-size: 13px;
+  span { color: $apr-suave; }
+  strong { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+  /* O campo que o operador digitou: em foco, no azul. */
+  &--final {
+    border-color: var(--pf-blue);
+    background: var(--pf-surface, #fff);
+    box-shadow: 0 0 0 3px rgba(24, 106, 157, .14);
+    span { color: var(--pf-text); font-weight: 600; }
+  }
+}
+
+.apr__destaque {
+  margin: 4px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--pf-blue-soft);
+  font-family: var(--pf-font-display);
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -.02em;
+  line-height: 1.15;
+  color: var(--pf-blue-press);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Cena 2: resumo da conferência ---------------------------------------------------------------------- */
+.apr__resumo {
+  @extend %apr-cartao;
+  @extend %apr-linhas;
+}
+
+.apr__resumo-saldo {
+  background: var(--pf-blue-softer);
+  dt { font-weight: 600; color: var(--pf-text) !important; }
+  dd { font-size: 16px; font-weight: 800; color: var(--pf-blue-press); }
+}
+
+.apr__botoes { display: flex; flex-wrap: wrap; gap: 10px; }
+
+/* Botões só desenhados (span): mesmas medidas do .pf-btn, sem cursor de clique. */
+.apr__botao {
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--pf-border-strong);
+  border-radius: 8px;
+  background: var(--pf-surface, #fff);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--pf-text);
+  white-space: nowrap;
+
+  &--principal { border-color: var(--pf-blue); background: var(--pf-blue); color: #fff; }
+}
+
+/* Cena 3: a ficha de papel (estilo próprio; aqui só tamanho e o lugar do carimbo) --------------------- */
+.apr__tela pf-ficha-papel {
+  --serie: var(--pf-blue-press);
+  margin-top: 0;
+  width: min(100%, 460px);
+
+  /* Carimbo ancorado na linha "Carros" (rótulo e valor curtos): com top fixo ele caía sobre os tickets
+     quando o cabeçalho quebra em duas linhas no celular. */
+  .papel__carimbo {
+    top: auto;
+    bottom: 84px;
+    left: 30%;
+    font-size: 19px;
+  }
+}
+
+/* Cena 4: diárias com a chave Pix --------------------------------------------------------------------- */
+.apr__equipe {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  > li {
+    @extend %apr-cartao;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    padding: 12px 14px 12px 16px;
+    > div { min-width: 0; }
+  }
+  > li[data-pago] { border-color: rgba(35, 132, 93, .35); }
+}
+
+.apr__equipe-nome { margin: 0; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.apr__equipe-pix { margin: 2px 0 0; font-size: 13px; color: $apr-suave; overflow-wrap: anywhere; }
+
+.apr__situacao {
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--pf-warning-soft);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--pf-warning-ink);
+  [data-pago] > & { background: var(--pf-success-soft); color: var(--pf-success-ink); }
+}
+
+/* Cena 5: resultado do mês, sócios e formatos ---------------------------------------------------------- */
+.apr__relatorio {
+  @extend %apr-cartao;
+  @extend %apr-linhas;
+}
+
+.apr__relatorio-resultado {
+  background: var(--pf-blue-softer);
+  dt { font-weight: 600; color: var(--pf-text) !important; }
+  dd { font-size: 16px; font-weight: 800; color: var(--pf-blue-press); }
+}
+
+/* Barra dos sócios: cada parte ocupa a sua participação (--apr-parte, vinda do componente). */
+.apr__socios {
+  display: flex;
+  gap: 2px;
+  height: 36px;
+  overflow: hidden;
+  border-radius: 10px;
+}
+
+.apr__socio {
+  display: flex;
+  flex: var(--apr-parte, 50) 1 0;
+  align-items: center;
+  min-width: 0;
+  padding: 0 12px;
+  overflow: hidden;
+  background: var(--pf-blue);
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  & + & { background: var(--pf-blue-soft); color: var(--pf-blue-press); }
+}
+
+.apr__formatos { display: flex; gap: 8px; }
+
+/* Selo do formato do relatório: uma "folha" com a dobra no canto (só borda e gradiente). */
+.apr__formato {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 14px 0 10px;
+  border: 1px solid var(--pf-border-strong);
+  border-radius: 6px 10px 6px 6px;
+  background: linear-gradient(225deg, var(--pf-surface-alt) 7px, var(--pf-surface, #fff) 7px);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .02em;
+  color: var(--pf-text);
+}
+
+/* Cena 6: painel de atenção ------------------------------------------------------------------------------ */
+.apr__atencao {
+  @extend %apr-cartao;
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px 16px;
+}
+
+.apr__atencao-titulo {
+  margin: 0 0 4px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--pf-border);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.apr__atencao-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(183, 121, 31, .28);
+  border-radius: 10px;
+  background: var(--pf-warning-soft);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--pf-warning-ink);
+  svg { flex: none; }
+}
+
+/* Cena 7: fim -------------------------------------------------------------------------------------------- */
+.apr__lista-final {
+  /* Lista e ações centradas no espaço abaixo do título, como as miniaturas das outras cenas. */
+  align-self: center;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, max-content));
+  gap: 10px 28px;
+  margin: auto 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  color: var(--pf-text);
+
+  li { display: flex; align-items: center; gap: 8px; }
+  svg { flex: none; color: var(--pf-success); }
+}
+
+.apr__acoes {
+  display: flex;
+  flex-wrap: wrap;
+  align-self: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 8px 0 auto;
+  .pf-btn { min-height: 46px; padding: 0 20px; font-size: 15px; }
+}
+
+/* Controles: linha do autoplay e "Assistindo" ---------------------------------------------------------------- */
+/* Linha que preenche a pílula do ponto ativo durante o autoplay (o componente a monta com key por cena,
+   então recomeça do zero a cada cena). */
+.apr__linha {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 24px;
+  height: 8px;
+  margin: -4px 0 0 -12px;
+  border-radius: 999px;
+  background: var(--pf-blue);
+  transform-origin: left center;
+  pointer-events: none;
+  animation: apr-enche var(--palco-intervalo, 7s) linear both;
+}
+/* Fora do autoplay a linha congela (animation-play-state ligado à pausa). */
+.palco:not([data-tocando]) .apr__linha { animation-play-state: paused; }
+
+/* No celular: "3 de 7" com a barra fina da peça no lugar da barra comum do palco. */
+.apr .palco__progresso::after { content: none; }
+.apr__barra {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--pf-blue);
+  transform: scaleX(var(--palco-fracao, var(--apr-progresso, 0)));
+  transform-origin: left;
+  transition: transform 300ms $apr-curva;
+}
+
+.apr__assistindo {
+  flex: none;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--pf-blue-press);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Responsivo ------------------------------------------------------------------------------------------------ */
+@media (max-width: 960px) {
+  .apr { --palco-coluna-guia: minmax(208px, 240px); }
+  /* Coluna estreita: a proporção fixa deixaria a cena mais alta apertada; vale a altura reservada. */
+  .apr .palco__quadro { aspect-ratio: auto; min-height: 500px; }
+  .apr__lista-final { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 640px) {
+  /* Quadro em largura total com a altura da cena mais alta (medida em 320–414 px): nada pula. */
+  .apr .palco__quadro { min-height: 452px; }
+  /* Altura da fala mais longa (4 linhas em 360–414 px): o quadro não desce quando a fala muda. */
+  .apr .palco__guia { min-height: 148px; }
+  .apr__tela { justify-content: flex-start; }
+
+  /* Rodapé em duas linhas: "3 de 7" com a barra em cima; Anterior, Assistir e Próximo embaixo,
+     cada um com 44 px de altura e lugar fixo. */
+  .apr .palco__controles {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-areas: 'progresso progresso progresso' 'anterior assistir proximo';
+    gap: 10px 8px;
+  }
+  .apr .palco__progresso { grid-area: progresso; }
+  .apr .apr__assistindo { grid-area: progresso; justify-self: center; }
+  .apr .palco__controles:has(.apr__assistindo) .palco__progresso { visibility: hidden; }
+  .apr .palco__anterior { grid-area: anterior; }
+  .apr .palco__assistir { grid-area: assistir; }
+  .apr .palco__proximo { grid-area: proximo; }
+  .apr .palco__controles .pf-btn { min-width: 0; padding: 0 8px; gap: 4px; }
+
+  .apr__acoes { width: 100%; }
+  .apr__acoes .pf-btn { flex: 1 1 auto; justify-content: center; }
+  .apr__tela pf-ficha-papel .papel__carimbo { left: 26%; bottom: 86px; padding: 3px 10px; font-size: 15px; }
+}
+
+/* Em 320 px os três botões não cabem com ícone: o texto fica (é o nome acessível). */
+@media (max-width: 359px) {
+  .apr .palco__controles .pf-btn svg { display: none; }
+  .apr .palco__guia { min-height: 168px; }
+}
+
+/* Reduzir movimento: troca instantânea, sem a linha, sem o atraso do "140 carros". ---------------------------- */
+@media (prefers-reduced-motion: no-preference) {
+  .apr__tela .apr__destaque { animation: apr-surge 240ms $apr-curva 260ms both; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .apr__cena { animation: none; }
+  .apr .palco__quadro[data-saindo] > * { animation: none; }
+  .apr__linha { display: none; animation: none; }
+  .apr__barra { transition: none; }
+}
+
+@keyframes apr-enche {
+  from { transform: scaleX(0); }
+  to { transform: none; }
+}
+
+@keyframes apr-surge {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}

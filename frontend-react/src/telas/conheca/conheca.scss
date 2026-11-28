@@ -156,9 +156,17 @@ pf-conheca {
     > p:not(.sobre) { margin-top: 14px; font-size: 16px; line-height: 1.6; color: var(--pf-text-muted); }
   }
 
-  /* Demo do "Como funciona": a altura do passo 1 fica reservada antes de o pedaço lazy
-     montar (passo 1 medido no Chrome: 607 px acima de 640 px de largura, 692 px em 375 px), então nada abaixo pula. */
-  .demo-reserva { min-height: 607px; }
+  /* Palcos do Perdidinho (apresentação no "Como funciona" e demo do Google Calendar): a altura do palco
+     montado fica reservada antes de o pedaço lazy chegar, então nada abaixo pula. Medido no Chrome
+     (o palco tem altura fixa em todas as cenas/passos): apresentação 614 px acima de 960 px, 624 px
+     entre 641 e 960, 759 px em 360–640 e 779 px abaixo de 360; Google Calendar 644, 664, 751 e 772 px.
+     (No Google Calendar, só abrir o detalhe de um item no celular aumenta o palco, por ação do visitante.) */
+  .apresentacao-reserva { min-height: 614px; }
+  .gc-demo-reserva { min-height: 644px; }
+  @media (max-width: 960px) {
+    .apresentacao-reserva { min-height: 624px; }
+    .gc-demo-reserva { min-height: 664px; }
+  }
 
   /* Google Calendar ----------------------------------------------------------- */
   .agenda {
@@ -326,7 +334,12 @@ pf-conheca {
     .heroi > * { min-width: 0; }
     .heroi__sub { font-size: 16px; }
     .secao { padding: 64px 0; }
-    .demo-reserva { min-height: 692px; }
+    .apresentacao-reserva { min-height: 759px; }
+    .gc-demo-reserva { min-height: 751px; }
+    @media (max-width: 359px) {
+      .apresentacao-reserva { min-height: 779px; }
+      .gc-demo-reserva { min-height: 772px; }
+    }
     /* Captura em 4:3 recortada do canto superior esquerdo: no celular o que importa (menu e lista) fica legível. */
     .heroi__janela img { aspect-ratio: 4 / 3; object-fit: cover; object-position: left top; }
     .recursos__grade { grid-template-columns: 1fr; }
