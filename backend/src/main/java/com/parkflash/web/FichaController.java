@@ -4,6 +4,7 @@ import com.parkflash.servico.FichaService;
 import com.parkflash.seguranca.AcessoUnidades;
 import com.parkflash.seguranca.UsuarioLogado;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.parkflash.web.dto.CorrecaoDataRequest;
 import com.parkflash.web.dto.FichaRequest;
 import com.parkflash.web.dto.FichaResponse;
 import com.parkflash.web.dto.TransicaoFicha;
@@ -52,6 +53,13 @@ public class FichaController {
     public FichaResponse transicao(@PathVariable Long id, @Valid @RequestBody TransicaoFicha pedido,
                                    @AuthenticationPrincipal UsuarioLogado ator) {
         return servico.transicao(id, pedido, ator);
+    }
+
+    @PostMapping("/{id}/correcao-data")
+    @Operation(summary = "Corrige a data (e opcionalmente o turno) da ficha, mesmo com diárias pagas; só o proprietário")
+    public FichaResponse corrigirData(@PathVariable Long id, @Valid @RequestBody CorrecaoDataRequest pedido,
+                                      @AuthenticationPrincipal UsuarioLogado ator) {
+        return servico.corrigirData(id, pedido, ator);
     }
 
     @GetMapping("/{id}/historico")

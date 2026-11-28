@@ -60,6 +60,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/manobristas").hasAnyRole(OPERACAO)
                         .requestMatchers(HttpMethod.POST, "/api/manobristas").hasAnyRole(OPERACAO)
                         .requestMatchers("/api/manobristas/**").hasRole(PROPRIETARIO)
+                        .requestMatchers(HttpMethod.POST, "/api/fichas/*/correcao-data").hasRole(PROPRIETARIO)
                         .requestMatchers(HttpMethod.PUT, "/api/fichas/**").hasAnyRole(GESTAO)
                         .requestMatchers(HttpMethod.DELETE, "/api/fichas/**").hasAnyRole(GESTAO)
 

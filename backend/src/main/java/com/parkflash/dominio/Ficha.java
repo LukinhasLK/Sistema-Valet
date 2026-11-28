@@ -12,7 +12,7 @@ import java.util.List;
 /** Fechamento de um turno numa unidade. Os totais são calculados pelo servidor. */
 @Entity
 @SQLRestriction("situacao <> 'CANCELADA'")
-@Table(uniqueConstraints = @UniqueConstraint(name = "uk_ficha_data_unidade_turno", columnNames = {"data", "unidade_id", "turno"}))
+@Table(uniqueConstraints = @UniqueConstraint(name = "uk_ficha_turno_vigente", columnNames = {"data", "unidade_id", "turno", "vigente"}))
 public class Ficha {
 
     @Id

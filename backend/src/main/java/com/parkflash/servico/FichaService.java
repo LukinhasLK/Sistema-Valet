@@ -5,6 +5,7 @@ import com.parkflash.dominio.Ficha;
 import com.parkflash.dominio.NivelAcesso;
 import com.parkflash.dominio.ModalidadeCusto;
 import com.parkflash.dominio.SituacaoFicha;
+import com.parkflash.web.dto.CorrecaoDataRequest;
 import com.parkflash.web.dto.TransicaoFicha;
 import com.parkflash.seguranca.UsuarioLogado;
 import com.parkflash.seguranca.AcessoUnidades;
@@ -127,6 +128,76 @@ public class FichaService {
         return FichaResponse.de(ficha);
     }
 
+    /**
+     * Corrige só a data (e o turno, se enviado) de uma ficha, inclusive com diárias já pagas.
+     * Propaga a data para diaria_a_pagar.data_trabalho; não toca em unidade, valores, equipe, pagamentos
+     * (data_pagamento/valor) nem em diaria_anulacao (registro histórico: guarda a data original).
+     * pagamento_manobrista_item não copia data/turno, e diaria_a_pagar não tem coluna de turno.
+     */
+    @Transactional
+    public FichaResponse corrigirData(Long id, CorrecaoDataRequest pedido, UsuarioLogado ator) {
+        bloquear(fichas, id);
+        Ficha ficha = buscar(id);
+        AcessoUnidades.de(ator).exigir(ficha.getUnidadeId());
+        String motivo = pedido.motivo() == null ? "" : pedido.motivo().strip();
+        if (motivo.length() < 10 || motivo.length() > 300) {
+            throw new RegraInvalidaException("Informe o motivo da correção, de 10 a 300 caracteres.");
+        }
+        var novaData = pedido.data();
+        var novoTurno = pedido.turno() == null ? ficha.getTurno() : pedido.turno();
+        var dataAntiga = ficha.getData();
+        var turnoAntigo = ficha.getTurno();
+        if (novaData.isAfter(java.time.LocalDate.now(PagamentoManobristaService.FUSO_NEGOCIO))) {
+            throw new RegraInvalidaException("A nova data não pode estar no futuro.");
+        }
+        if (novaData.equals(dataAntiga) && novoTurno == turnoAntigo) {
+            throw new RegraInvalidaException("A nova data e o turno são iguais aos atuais.");
+        }
+        var corte = jdbc.sql("SELECT data_corte FROM controle_diarias_inicio WHERE id = 1")
+                .query(java.time.LocalDate.class).optional().orElse(null);
+        if (corte != null && novaData.isBefore(corte)) {
+            throw new RegraInvalidaException("A nova data é anterior ao início do controle de diárias (" + corte + ").");
+        }
+        if (corte != null && dataAntiga.isBefore(corte)) {
+            // Cruzar o corte passaria a exigir diárias que nunca foram controladas nesta ficha.
+            boolean semDiaria = jdbc.sql("""
+                    SELECT EXISTS (SELECT 1 FROM ficha_manobrista fm WHERE fm.ficha_id = :id AND fm.diaria > 0
+                      AND NOT EXISTS (SELECT 1 FROM diaria_a_pagar d WHERE d.ficha_id = fm.ficha_id
+                                      AND d.manobrista_id = fm.manobrista_id))
+                    """).param("id", id).query(Boolean.class).single();
+            if (semDiaria) {
+                throw new RegraInvalidaException("Esta ficha é anterior ao início do controle de diárias e tem manobristas sem diária reconhecida; "
+                        + "mover para depois de " + corte + " criaria pendências de pagamento. Mantenha a data antes do início do controle.");
+            }
+        }
+        boolean ocupado = jdbc.sql("""
+                SELECT EXISTS (SELECT 1 FROM ficha WHERE data = :data AND unidade_id = :unidade
+                               AND turno = :turno AND vigente = TRUE AND id <> :id)
+                """).param("data", novaData).param("unidade", ficha.getUnidadeId())
+                .param("turno", novoTurno.name()).param("id", id).query(Boolean.class).single();
+        if (ocupado) throw duplicada();
+
+        jdbc.sql("SELECT id FROM diaria_a_pagar WHERE ficha_id = :id ORDER BY id FOR UPDATE")
+                .param("id", id).query(Long.class).list();
+        jdbc.sql("UPDATE diaria_a_pagar SET data_trabalho = :data WHERE ficha_id = :id")
+                .param("data", novaData).param("id", id).update();
+        ficha.setData(novaData);
+        ficha.setTurno(novoTurno);
+        try {
+            fichas.saveAndFlush(ficha);
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            throw duplicada();
+        }
+        auditar(ficha, ator.id(), "CORRIGIR_DATA", "De " + dataAntiga + " (" + turnoAntigo.getRotulo()
+                + ") para " + novaData + " (" + novoTurno.getRotulo() + "). Motivo: " + motivo);
+
+        // Só há mês afetado quando a ficha troca de mês; no mesmo mês o resultado mensal não muda.
+        var mesAntigo = java.time.YearMonth.from(dataAntiga);
+        var mesNovo = java.time.YearMonth.from(novaData);
+        List<String> meses = mesAntigo.equals(mesNovo) ? List.of() : List.of(mesAntigo.toString(), mesNovo.toString());
+        return FichaResponse.de(ficha).comMesesAfetados(meses);
+    }
+
     @Transactional
     public void excluir(Long id, UsuarioLogado ator) {
         bloquear(fichas, id);
@@ -135,7 +206,7 @@ public class FichaService {
         exigirEdicao(ficha);
         if (jdbc.sql("SELECT COUNT(*) FROM diaria_a_pagar WHERE ficha_id = :id")
                 .param("id", id).query(Long.class).single() > 0) {
-            throw new ConflitoException("A ficha possui diárias reconhecidas e faz parte do histórico financeiro.");
+            throw new ConflitoException("Esta ficha tem diárias reconhecidas. Para excluir, anule as diárias em Pagamentos de manobristas (as já pagas não podem ser anuladas). Para corrigir só a data, o proprietário pode usar Corrigir data.");
         }
         ficha.mudarSituacao(SituacaoFicha.CANCELADA, null, null);
         auditar(ficha, ator.id(), "CANCELAR", null);
@@ -236,7 +307,7 @@ public class FichaService {
                     || ficha.getTurno() != pedido.turno()
                     || equipe.stream().noneMatch(m -> m.manobristaId().equals(diaria.getManobristaId())
                         && CalculoFicha.arredondar(m.diaria()).compareTo(diaria.getDiaria()) == 0)) {
-                throw new ConflitoException("Data, unidade, turno e diárias reconhecidas da ficha estão vinculados ao histórico financeiro.");
+                throw new ConflitoException("Esta ficha tem diárias reconhecidas. Para mudar a unidade ou as diárias, anule as diárias em Pagamentos de manobristas (as já pagas não podem ser anuladas). Para corrigir só a data ou o turno, o proprietário pode usar Corrigir data.");
             }
         }
     }
