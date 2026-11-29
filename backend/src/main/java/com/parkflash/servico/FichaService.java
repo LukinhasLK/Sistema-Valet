@@ -195,6 +195,7 @@ public class FichaService {
                 .param("id", id).query(Long.class).list();
         jdbc.sql("UPDATE diaria_a_pagar SET data_trabalho = :data WHERE ficha_id = :id")
                 .param("data", novaData).param("id", id).update();
+        int pagamentosMovidos = moverPagamentosFeitosNaFicha(id, dataAntiga, novaData);
         ficha.setData(novaData);
         ficha.setTurno(novoTurno);
         try {
@@ -203,13 +204,45 @@ public class FichaService {
             throw duplicada();
         }
         auditar(ficha, ator.id(), "CORRIGIR_DATA", "De " + br(dataAntiga) + " (" + maiuscula(turnoAntigo.getRotulo())
-                + ") para " + br(novaData) + " (" + maiuscula(novoTurno.getRotulo()) + "). Motivo: " + motivo);
+                + ") para " + br(novaData) + " (" + maiuscula(novoTurno.getRotulo()) + "). Motivo: " + motivo
+                + (pagamentosMovidos == 0 ? "" : " " + pagamentosMovidos
+                + (pagamentosMovidos == 1 ? " pagamento na ficha movido" : " pagamentos na ficha movidos")
+                + " para " + br(novaData) + "."));
 
         // Só há mês afetado quando a ficha troca de mês; no mesmo mês o resultado mensal não muda.
         var mesAntigo = java.time.YearMonth.from(dataAntiga);
         var mesNovo = java.time.YearMonth.from(novaData);
         List<String> meses = mesAntigo.equals(mesNovo) ? List.of() : List.of(mesAntigo.toString(), mesNovo.toString());
         return FichaResponse.de(ficha).comMesesAfetados(meses);
+    }
+
+    /**
+     * Acompanha a correção da data: o pagamento ativo feito "na ficha" (data do pagamento igual à data antiga da ficha)
+     * vai junto para a nova data, desde que todos os seus itens sejam diárias desta ficha. Pagamentos estornados, feitos
+     * em outra data ou que juntam diárias de outras fichas não mudam. Valores nunca são alterados.
+     * (O comprovante guarda só o arquivo e o hash, sem data; nada mais copia a data do pagamento.)
+     */
+    private int moverPagamentosFeitosNaFicha(Long fichaId, java.time.LocalDate dataAntiga, java.time.LocalDate novaData) {
+        List<Long> candidatos = jdbc.sql("""
+                SELECT p.id FROM pagamento_manobrista p
+                WHERE p.estornado_em IS NULL AND p.data_pagamento = :antiga
+                  AND EXISTS (SELECT 1 FROM pagamento_manobrista_item i JOIN diaria_a_pagar d ON d.id = i.diaria_id
+                              WHERE i.pagamento_id = p.id AND d.ficha_id = :ficha)
+                ORDER BY p.id FOR UPDATE
+                """).param("antiga", dataAntiga).param("ficha", fichaId).query(Long.class).list();
+        int movidos = 0;
+        for (Long pagamentoId : candidatos) {
+            // reavalia já com a linha travada
+            int linhas = jdbc.sql("""
+                    UPDATE pagamento_manobrista SET data_pagamento = :nova
+                    WHERE id = :id AND estornado_em IS NULL AND data_pagamento = :antiga
+                      AND NOT EXISTS (SELECT 1 FROM pagamento_manobrista_item i JOIN diaria_a_pagar d ON d.id = i.diaria_id
+                                      WHERE i.pagamento_id = :id AND d.ficha_id <> :ficha)
+                    """).param("nova", novaData).param("id", pagamentoId).param("antiga", dataAntiga)
+                    .param("ficha", fichaId).update();
+            movidos += linhas;
+        }
+        return movidos;
     }
 
     @Transactional

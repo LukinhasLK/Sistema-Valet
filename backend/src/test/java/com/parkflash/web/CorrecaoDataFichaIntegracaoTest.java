@@ -114,8 +114,11 @@ class CorrecaoDataFichaIntegracaoTest {
 
         assertThat(jdbc.sql("SELECT data_trabalho FROM diaria_a_pagar WHERE ficha_id = :f").param("f", ficha)
                 .query(LocalDate.class).single()).isEqualTo(certa);
-        assertThat(jdbc.sql("SELECT p.id, p.valor, p.data_pagamento FROM pagamento_manobrista p WHERE p.manobrista_id = :m")
-                .param("m", pessoa).query().singleRow()).isEqualTo(antes);
+        var depoisPag = jdbc.sql("SELECT p.id, p.valor, p.data_pagamento FROM pagamento_manobrista p WHERE p.manobrista_id = :m")
+                .param("m", pessoa).query().singleRow();
+        assertThat(depoisPag.get("id")).isEqualTo(antes.get("id"));
+        assertThat(depoisPag.get("valor")).isEqualTo(antes.get("valor"));
+        assertThat(((java.sql.Date) depoisPag.get("data_pagamento")).toLocalDate()).isEqualTo(certa);
         assertThat(jdbc.sql("SELECT valor, custo, pagamento_ativo_id FROM diaria_a_pagar WHERE ficha_id = :f")
                 .param("f", ficha).query().singleRow()).isEqualTo(diariaAntes);
 
@@ -124,7 +127,60 @@ class CorrecaoDataFichaIntegracaoTest {
         JsonNode primeiro = json.readTree(historico).get(0);
         assertThat(primeiro.get("acao").asText()).isEqualTo("CORRIGIR_DATA");
         assertThat(primeiro.get("justificativa").asText()).contains("Lançada com a data do dia errado")
-                .contains("De " + br(errada)).contains("para " + br(certa));
+                .contains("De " + br(errada)).contains("para " + br(certa))
+                .contains("1 pagamento na ficha movido para " + br(certa));
+    }
+
+    private LocalDate dataPagamento(long pessoa) {
+        return jdbc.sql("SELECT data_pagamento FROM pagamento_manobrista WHERE manobrista_id = :m ORDER BY id")
+                .param("m", pessoa).query(LocalDate.class).list().get(0);
+    }
+
+    private void corrigir(String dono, long ficha) throws Exception {
+        mvc.perform(com(post("/api/fichas/" + ficha + "/correcao-data"), dono).content(corpo(certa, "Lançada com a data errada")))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void pagamentoFeitoEmOutraDataNaoMuda() throws Exception {
+        String dono = login("lucasrodrigues.10@icloud.com");
+        corte(errada.minusYears(1));
+        long pessoa = manobrista(dono);
+        long ficha = fichaPaga(dono, unidade(dono), pessoa, errada);
+        jdbc.sql("UPDATE pagamento_manobrista SET data_pagamento = :d WHERE manobrista_id = :m")
+                .param("d", errada.minusDays(1)).param("m", pessoa).update();
+        corrigir(dono, ficha);
+        assertThat(dataPagamento(pessoa)).isEqualTo(errada.minusDays(1));
+    }
+
+    @Test
+    void pagamentoQueJuntaDiariasDeDuasFichasNaoMuda() throws Exception {
+        String dono = login("lucasrodrigues.10@icloud.com");
+        corte(errada.minusYears(1));
+        long unidade = unidade(dono);
+        long pessoa = manobrista(dono);
+        long f1 = fichaPaga(dono, unidade, pessoa, errada);
+        long f2 = fichaPaga(dono, unidade, pessoa, errada.minusDays(10));
+        long pag1 = jdbc.sql("SELECT pagamento_ativo_id FROM diaria_a_pagar WHERE ficha_id = :f").param("f", f1)
+                .query(Long.class).single();
+        long diaria2 = jdbc.sql("SELECT id FROM diaria_a_pagar WHERE ficha_id = :f").param("f", f2).query(Long.class).single();
+        jdbc.sql("INSERT INTO pagamento_manobrista_item (pagamento_id, diaria_id, revisao, unidade_nome) VALUES (:p, :d, 0, 'X')")
+                .param("p", pag1).param("d", diaria2).update();
+        corrigir(dono, f1);
+        assertThat(jdbc.sql("SELECT data_pagamento FROM pagamento_manobrista WHERE id = :p").param("p", pag1)
+                .query(LocalDate.class).single()).isEqualTo(errada);
+    }
+
+    @Test
+    void pagamentoEstornadoNaoMuda() throws Exception {
+        String dono = login("lucasrodrigues.10@icloud.com");
+        corte(errada.minusYears(1));
+        long pessoa = manobrista(dono);
+        long ficha = fichaPaga(dono, unidade(dono), pessoa, errada);
+        jdbc.sql("UPDATE pagamento_manobrista SET estornado_em = CURRENT_TIMESTAMP, estornado_por = 1, estornador = 'T', motivo_estorno = 'teste' WHERE manobrista_id = :m")
+                .param("m", pessoa).update();
+        corrigir(dono, ficha);
+        assertThat(dataPagamento(pessoa)).isEqualTo(errada);
     }
 
     @Test
