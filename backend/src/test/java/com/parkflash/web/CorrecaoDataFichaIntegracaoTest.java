@@ -174,15 +174,28 @@ class CorrecaoDataFichaIntegracaoTest {
     }
 
     @Test
-    void recusaDataAnteriorAoCorteEMoverParaDepoisDoCorteComPendencia() throws Exception {
+    void corteSoBloqueiaQuemTemDiariaNaoReconhecida() throws Exception {
         String dono = login("lucasrodrigues.10@icloud.com");
         long unidade = unidade(dono);
         long ficha = fichaPaga(dono, unidade, manobrista(dono), errada);
-        // corte = hoje: nova data anterior ao corte e recusada
+        // corte = data da ficha: com todas as diárias reconhecidas (e pagas), pode ir para antes do corte
         corte(errada);
         mvc.perform(com(post("/api/fichas/" + ficha + "/correcao-data"), dono).content(corpo(certa, "Data lançada errada")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").value(certa.toString()));
+        assertThat(jdbc.sql("SELECT data_trabalho FROM diaria_a_pagar WHERE ficha_id = :f").param("f", ficha)
+                .query(LocalDate.class).single()).isEqualTo(certa);
+
+        // ficha com diária NÃO reconhecida, hoje depois do corte: não pode ir para antes do corte (a diária sumiria)
+        long semReconhecer = criar("/api/fichas", """
+                {"data":"%s","unidadeId":%d,"turno":"noite","fichaInicio":0,"fichaFim":10,"taxaMaquininha":2,"valorDinheiro":50,
+                 "manobristas":[{"manobristaId":%d,"diaria":80}]}
+                """.formatted(certa.minusDays(1), unidade, manobrista(dono)), dono);
+        corte(certa.minusDays(2));
+        mvc.perform(com(post("/api/fichas/" + semReconhecer + "/correcao-data"), dono)
+                        .content(corpo(certa.minusDays(3), "Data lançada errada")))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.mensagem").value("A nova data é anterior ao início do controle de diárias (" + br(errada) + ")."));
+                .andExpect(jsonPath("$.mensagem").value(org.hamcrest.Matchers.containsString("ainda não reconhecida")));
 
         // ficha antiga (antes do corte) com manobrista sem diária: não pode passar para depois do corte
         corte(errada.plusDays(0));
