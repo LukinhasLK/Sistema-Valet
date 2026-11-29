@@ -6,6 +6,7 @@ import { fichasServico } from '../../nucleo/estado/fichas';
 import { Ficha, Turno } from '../../nucleo/modelos';
 import { mensagemDeErro } from '../../nucleo/servicos/api';
 import { hojeIso, MESES } from '../../nucleo/servicos/periodo';
+import { reagir } from '../../nucleo/servicos/reacoes';
 import './corrigir-data.scss';
 
 export const MOTIVO_MIN = 10;
@@ -62,10 +63,12 @@ export function CorrigirDataDialogo({ ficha, aoFechar, aoCorrigir }: Props) {
     try {
       const { ficha: atualizada } = await fichasServico.corrigirData(ficha.id, { data, turno, motivo: motivo.trim() });
       avisos.sucesso('Data corrigida.');
+      reagir('dataCorrigida');
       aoCorrigir?.(atualizada);
       aoFechar();
     } catch (e) {
       setErro(mensagemDeErro(e, 'Não foi possível corrigir a data agora.'));
+      reagir('erroAoSalvar');
       setEnviando(false);
     }
   }

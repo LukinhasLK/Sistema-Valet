@@ -8,6 +8,7 @@ import { Modal } from '../../compartilhado/Modal';
 import { useFormulario } from '../../compartilhado/useFormulario';
 import { mensagemDeErro } from '../../nucleo/servicos/api';
 import { avisos } from '../../nucleo/estado/aviso';
+import { reagir } from '../../nucleo/servicos/reacoes';
 import { useIsMobile } from '../../nucleo/estado/layout';
 import { unidadesServico, useUnidades } from '../../nucleo/estado/unidades';
 import { Unidade } from '../../nucleo/modelos';
@@ -70,8 +71,10 @@ export default function Unidades() {
     try {
       await unidadesServico.excluir(unidade.id);
       avisos.sucesso('Unidade excluída.');
+      reagir('excluido');
     } catch (erro) {
       setRecusada({ unidade, mensagem: mensagemDeErro(erro, 'Não foi possível excluir a unidade.') });
+      reagir('exclusaoRecusada');
     }
   }
 

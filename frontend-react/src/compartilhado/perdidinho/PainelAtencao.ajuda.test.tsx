@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { createRef } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import type { Novidade } from '../../nucleo/onboarding/novidades';
-import { PainelAtencao, TEXTO_SEM_RESPOSTA } from './PainelAtencao';
+import { PainelAtencao, textoSemResposta } from './PainelAtencao';
 
 function montar(extra: { nivel?: 'Gerente' | 'Operador'; novidades?: Novidade[]; consultaInicial?: string } = {}) {
   return render(
@@ -28,11 +28,13 @@ describe('PainelAtencao: "Como faço…?"', () => {
     expect(aviso.getAttribute('aria-live')).toBe('polite');
     expect(aviso.textContent).toMatch(/^\d+ respostas?$/);
   });
-  it('sem resultado: "Ainda não sei isso." (sem tela de ajuda, sem a segunda frase)', async () => {
+  it('sem resultado: "Não achei nada para "termo". Tente outra palavra." (sem tela de ajuda)', async () => {
     montar();
     const secao = screen.getByRole('region', { name: 'Como faço…?' });
     fireEvent.change(within(secao).getByLabelText('Pergunte ao Perdidinho'), { target: { value: 'xyzqwerty' } });
-    expect(await within(secao).findByText(TEXTO_SEM_RESPOSTA)).toBeTruthy();
+    expect(await within(secao).findByText('Não achei nada para "xyzqwerty". Tente outra palavra.')).toBeTruthy();
+    expect(textoSemResposta('  muito   espaço ')).toBe('Não achei nada para "muito espaço". Tente outra palavra.');
+    expect(textoSemResposta('a'.repeat(60))).toMatch(/^Não achei nada para "a{39}…"\. Tente outra palavra\.$/);
     expect(within(secao).queryAllByRole('listitem')).toHaveLength(0);
   });
   it('vindo da paleta, já traz a pergunta preenchida com as respostas', () => {

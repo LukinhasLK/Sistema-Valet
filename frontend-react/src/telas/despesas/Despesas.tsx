@@ -7,6 +7,7 @@ import { Modal } from '../../compartilhado/Modal';
 import { Paginacao, usePaginar } from '../../compartilhado/Paginacao';
 import { useFormulario } from '../../compartilhado/useFormulario';
 import { avisos } from '../../nucleo/estado/aviso';
+import { reagir } from '../../nucleo/servicos/reacoes';
 import { CLASSE_CATEGORIA, despesasServico, filtrarDespesas, TODAS_CATEGORIAS, totalDespesas, useDespesas } from '../../nucleo/estado/despesas';
 import { anosDisponiveis, periodoReferencia, useFichas } from '../../nucleo/estado/fichas';
 import { useIsMobile } from '../../nucleo/estado/layout';
@@ -98,6 +99,7 @@ export default function Despesas() {
       avisos.sucesso('Despesa salva.');
     } catch (erro) {
       avisos.erro(erro);
+      reagir('erroAoSalvar');
     }
   }
 
@@ -135,6 +137,7 @@ export default function Despesas() {
       avisos.sucesso('Despesa cancelada. O registro permanece no histórico.');
     } catch (erro) {
       avisos.erro(erro);
+      reagir('erroAoSalvar');
     } finally {
       setCancelando(false);
     }

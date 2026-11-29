@@ -19,6 +19,7 @@ import { Manobrista } from '../../nucleo/modelos';
 import type { TipoPix } from '../../nucleo/servicos/pagamentos-manobristas';
 import { rotuloPeriodo } from '../../nucleo/servicos/periodo';
 import { mensagemDeErro } from '../../nucleo/servicos/api';
+import { reagir } from '../../nucleo/servicos/reacoes';
 import { podeAcessar } from '../../nucleo/servicos/permissoes';
 import { PixManobrista } from '../pagamentos-manobristas/PixManobrista';
 import { EstadoVazio } from '../../compartilhado/EstadoVazio';
@@ -111,8 +112,10 @@ export default function Manobristas() {
     try {
       await manobristasServico.excluir(manobrista.id);
       avisos.sucesso('Manobrista excluído.');
+      reagir('excluido');
     } catch (erro) {
       setRecusada({ manobrista, mensagem: mensagemDeErro(erro, 'Não foi possível excluir o manobrista.') });
+      reagir('exclusaoRecusada');
     }
   }
 

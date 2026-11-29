@@ -19,6 +19,7 @@ import {
   agendaServico, AlteracaoEscala, Escala, Evento, SituacaoEscala, SituacaoEvento,
 } from '../../nucleo/servicos/agenda';
 import { mensagemDeErro } from '../../nucleo/servicos/api';
+import { reagir } from '../../nucleo/servicos/reacoes';
 import { AlvoDetalhe, DetalheAgenda } from './DetalheAgenda';
 import { FinanceiroEvento } from './FinanceiroEvento';
 import { EstadoVazio } from '../../compartilhado/EstadoVazio';
@@ -253,6 +254,7 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
       setVersao((v) => v + 1);
     } catch (e) {
       setErroForm(mensagemDeErro(e));
+      reagir('erroAoSalvar');
     } finally {
       setSalvando(false);
     }

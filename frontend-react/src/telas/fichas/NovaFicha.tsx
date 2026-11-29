@@ -12,6 +12,7 @@ import { PerdidinhoDiz } from '../../compartilhado/perdidinho/PerdidinhoDiz';
 import { useFormulario } from '../../compartilhado/useFormulario';
 import { useNivel, useUsuario } from '../../nucleo/estado/auth';
 import { ErroHttp, mensagemDeErro } from '../../nucleo/servicos/api';
+import { reagir } from '../../nucleo/servicos/reacoes';
 import { avisos } from '../../nucleo/estado/aviso';
 import { fichasServico, useFichas } from '../../nucleo/estado/fichas';
 import { useIsMobile } from '../../nucleo/estado/layout';
@@ -464,6 +465,7 @@ export default function NovaFicha() {
       }
       // O rascunho continua no aparelho: nada do que foi digitado se perde.
       avisos.erro(erro, 'Não foi possível lançar agora. Os dados continuam salvos neste aparelho; tente de novo.');
+      reagir('erroAoSalvar');
       return;
     } finally {
       setSalvando(false);
@@ -472,6 +474,7 @@ export default function NovaFicha() {
     setPodeGravar(false);
     // Operador: o recado do Perdidinho no topo de Fichas (fala 12) substitui o aviso.
     if (emEdicao || nivel !== 'Operador') avisos.sucesso(emEdicao ? 'Ficha atualizada.' : 'Ficha lançada.');
+    reagir('fichaLancada');
     navegar('/app/fichas');
   }
 

@@ -11,6 +11,7 @@ import { useIsMobile } from '../../nucleo/estado/layout';
 import { useManobristas } from '../../nucleo/estado/manobristas';
 import { useUnidades } from '../../nucleo/estado/unidades';
 import { ErroHttp, mensagemDeErro } from '../../nucleo/servicos/api';
+import { reagir } from '../../nucleo/servicos/reacoes';
 import {
   Aba, Candidato, Confirmacao, Diaria, FiltroPagamentos, Forma, Pagamento, pagamentosServico, Pendencia, Resumo, Situacao,
 } from '../../nucleo/servicos/pagamentos-manobristas';
@@ -189,6 +190,7 @@ export default function PagamentosManobristas() {
       await acao();
     } catch (e) {
       setErroDialogo(mensagemDeErro(e));
+      reagir('erroAoSalvar');
     } finally {
       ocupadoRef.current = false;
       setOcupado(false);
@@ -287,8 +289,10 @@ export default function PagamentosManobristas() {
       abrirHistorico(pagamento);
       setSelecao([]);
       avisos.sucesso('Pagamento registrado.');
+      reagir('pagamentoConfirmado');
       await carregar();
     } catch (e) {
+      reagir('erroAoSalvar');
       if (!(e instanceof ErroHttp) || e.status === 0 || e.status >= 500) {
         // Sem resposta confiável: guarda o envio para reenviar o mesmo registro.
         setTentativa(envio);
@@ -731,7 +735,7 @@ export default function PagamentosManobristas() {
                     </CampoSelecao>
                   </div>
                 </div>
-                <CampoArquivo id="arquivo-pg" rotulo="Comprovante (opcional)" arquivo={arquivo} aoMudar={(a) => { setErroDialogo(''); setArquivo(a); }}
+                <CampoArquivo id="arquivo-pg" rotulo="Comprovante (opcional)" arquivo={arquivo} aoMudar={(a) => { setErroDialogo(''); setArquivo(a); if (a) reagir('comprovanteAnexado'); }}
                   tipos={{ extensoes: ['pdf'], mimes: ['application/pdf'] }} tamanhoMaximoMb={2} descricaoTipos="PDF" desabilitado={ocupado || tentativa !== null} />
               </fieldset>
             </details>

@@ -30,6 +30,7 @@ import { fichaForaDoPadrao, textoForaDoPadrao } from '../../nucleo/servicos/fala
 import { notificacoesServico } from '../../nucleo/servicos/notificacoes';
 import { MESES, TODAS_UNIDADES } from '../../nucleo/servicos/periodo';
 import { podeAcessar } from '../../nucleo/servicos/permissoes';
+import { reagir } from '../../nucleo/servicos/reacoes';
 import { agruparFichas, diaCurto, GrupoFichas, ModoAgrupar, MODOS_AGRUPAR, situacaoDe } from './agrupar';
 import { CorrigirDataDialogo } from './CorrigirDataDialogo';
 import { FichaPapel } from './FichaPapel';
@@ -186,7 +187,7 @@ export default function ListaFichas() {
   }, [pedidoFoco, acao]);
 
   // No fechamento, a ficha de papel fica no fim do painel: rola até ela ao abrir a etapa e de novo
-  // no carimbo, para o rasgo e o Perdidinho comemorando acontecerem à vista.
+  // no carimbo, para o rasgo e o Perdidinho orgulhoso acontecerem à vista.
   useEffect(() => {
     if (acao !== 'FECHAR') return;
     const quadro = requestAnimationFrame(() => {
@@ -301,7 +302,7 @@ export default function ListaFichas() {
       if (acao === 'FECHAR') {
         // O momento do fechamento: o canhoto se destaca e a ficha é carimbada.
         setRasgando(true);
-        await new Promise((fim) => setTimeout(fim, reduzido() ? 600 : 1800)); // dá tempo de ver o carimbo e o Perdidinho comemorando
+        await new Promise((fim) => setTimeout(fim, reduzido() ? 600 : 1800)); // dá tempo de ver o carimbo e o Perdidinho orgulhoso
       }
       if (detalheAtual.current?.id === ficha.id) {
         abrirDetalhe(atual);
@@ -309,8 +310,12 @@ export default function ListaFichas() {
         requestAnimationFrame(() => { if (seloSituacao.current) pulso(seloSituacao.current); });
       }
       avisos.sucesso(acao === 'FECHAR' ? 'Ficha fechada.' : 'Situação da ficha atualizada.');
+      // Fechar tem o Perdidinho da ficha de papel (orgulhoso); enviar e devolver, o da barra.
+      if (acao === 'ENVIAR') reagir('fichaEnviada');
+      else if (acao === 'DEVOLVER') reagir('fichaDevolvida');
     } catch (erro) {
       avisos.erro(erro);
+      reagir('erroAoSalvar');
     } finally {
       setAlterando(false);
     }
@@ -340,8 +345,10 @@ export default function ListaFichas() {
     } catch (erro) {
       if (ehProprietario && erro instanceof ErroHttp && erro.status === 409) {
         setExclusaoBarrada({ ficha, mensagem: mensagemDeErro(erro) });
+        reagir('exclusaoRecusada');
       } else {
         avisos.erro(erro);
+        reagir('erroAoSalvar');
       }
     }
   }
@@ -651,7 +658,7 @@ export default function ListaFichas() {
             </div>
 
             {foraDoPadrao && (
-              <PerdidinhoDiz humor="pensando" tamanho={40} anunciar={false} reduzirMovimento={reduzido()} texto={textoForaDoPadrao(foraDoPadrao)} />
+              <PerdidinhoDiz humor="curioso" tamanho={40} anunciar={false} reduzirMovimento={reduzido()} texto={textoForaDoPadrao(foraDoPadrao)} />
             )}
 
             <dl className="det">

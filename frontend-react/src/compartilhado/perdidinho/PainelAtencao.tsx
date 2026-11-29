@@ -10,6 +10,7 @@ import type { Novidade } from '../../nucleo/onboarding/novidades';
 import type { Fala } from '../../nucleo/servicos/falas-estado';
 import { quandoRelativo, rotaDaNotificacao, type Avisos } from '../../nucleo/servicos/notificacoes';
 import type { ItemPendencia, NivelPendencia } from '../../nucleo/servicos/pendencias';
+import { reagir } from '../../nucleo/servicos/reacoes';
 import './painel-atencao.scss';
 
 const GRUPOS: { nivel: NivelPendencia; titulo: string }[] = [
@@ -22,7 +23,14 @@ const GRUPOS: { nivel: NivelPendencia; titulo: string }[] = [
 const LARGA = '(min-width: 1600px)';
 
 export const TEXTO_SEM_AVISOS = 'Nenhum aviso novo.';
-export const TEXTO_SEM_RESPOSTA = 'Ainda não sei isso.';
+/** Busca sem resposta: diz o termo procurado (cortado se for longo) e sugere outra palavra. */
+export function textoSemResposta(termo: string): string {
+  const limpo = termo.trim().replace(/\s+/g, ' ');
+  const curto = limpo.length > 40 ? `${limpo.slice(0, 39).trimEnd()}…` : limpo;
+  return `Não achei nada para "${curto}". Tente outra palavra.`;
+}
+/** Espera a pessoa parar de digitar antes de o Perdidinho ficar sem graça (não reage a cada tecla). */
+export const ESPERA_SEM_RESPOSTA_MS = 600;
 export const TEXTO_EM_DIA = 'Tudo em dia por aqui. Bom turno!';
 
 interface Props {
@@ -62,7 +70,15 @@ function ComoFaco({ idBase, nivel, consultaInicial, campo, aoNavegar }: {
   const adiada = useDeferredValue(consulta);
   const resultados = useMemo(() => buscarAjuda(adiada, nivel), [adiada, nivel]);
   const buscando = palavrasDaBusca(adiada).length > 0;
-  const aviso = !buscando ? '' : resultados.length ? `${resultados.length} ${resultados.length === 1 ? 'resposta' : 'respostas'}` : TEXTO_SEM_RESPOSTA;
+  const semResposta = buscando && !resultados.length;
+  const aviso = !buscando ? '' : resultados.length ? `${resultados.length} ${resultados.length === 1 ? 'resposta' : 'respostas'}` : textoSemResposta(adiada);
+  // Sem resposta: o Perdidinho da barra fica sem graça uma vez (só ao entrar nesse estado, depois de parar de digitar).
+  // O texto já é anunciado pela região viva acima; a reação não anuncia nada.
+  useEffect(() => {
+    if (!semResposta) return undefined;
+    const espera = setTimeout(() => reagir('buscaSemResultado'), ESPERA_SEM_RESPOSTA_MS);
+    return () => clearTimeout(espera);
+  }, [semResposta]);
   return (
     <section className="painel__ajuda" aria-labelledby={`${idBase}-ajuda`}>
       <h3 id={`${idBase}-ajuda`} className="painel__grupo-titulo">Como faço…?</h3>

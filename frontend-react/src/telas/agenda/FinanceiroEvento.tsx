@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { dataBr, moeda } from '../../compartilhado/formatos';
 import { Modal } from '../../compartilhado/Modal';
 import { api, mensagemDeErro } from '../../nucleo/servicos/api';
+import { reagir } from '../../nucleo/servicos/reacoes';
 import { CampoSelecao } from '../../compartilhado/CampoSelecao';
 import './financeiro-evento.scss';
 
@@ -81,6 +82,7 @@ export function FinanceiroEvento({ id, nome }: { id: number; nome: string }) {
       }
     } catch (e) {
       setErro(mensagemDeErro(e));
+      reagir('erroAoSalvar');
     } finally {
       setAlterando(false);
     }
