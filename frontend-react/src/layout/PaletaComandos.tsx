@@ -10,6 +10,7 @@ import { usePrenderFoco } from '../compartilhado/usePrenderFoco';
 import { authServico, useNivel, useUsuario } from '../nucleo/estado/auth';
 import { useFichas } from '../nucleo/estado/fichas';
 import { interfaceServico, teclaComando, useInterface, useMenuRecolhido } from '../nucleo/estado/interface';
+import { buscarAjuda, MAX_RESPOSTAS } from '../nucleo/onboarding/ajuda-busca';
 import { onboardingServico } from '../nucleo/onboarding/estado';
 import { nomeUnidade, useUnidades } from '../nucleo/estado/unidades';
 import { formatarData } from '../nucleo/servicos/periodo';
@@ -118,7 +119,17 @@ function Paleta({ aoFechar }: { aoFechar: () => void }) {
           executar: ir(`/app/fichas?detalhe=${f.id}&mes=0`),
         }))
       : [];
-    return [...filtrados, ...fichasAchadas];
+    // Ajuda: as respostas que casam com a busca; escolher uma abre a gaveta do Perdidinho já com a resposta à vista.
+    const ajuda: Comando[] = buscarAjuda(consulta, nivel, Math.min(3, MAX_RESPOSTAS)).map((r) => ({
+      id: `ajuda:${r.id}`,
+      grupo: 'Ajuda',
+      rotulo: r.pergunta,
+      detalhe: r.resposta,
+      icone: 'tour',
+      termos: '',
+      executar: () => interfaceServico.pedirAjuda(consulta.trim()),
+    }));
+    return [...filtrados, ...fichasAchadas, ...ajuda];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [consulta, comandos, fichas, unidades, nivel]);
 

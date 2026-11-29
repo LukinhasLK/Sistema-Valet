@@ -240,4 +240,63 @@ class PendenciaIntegracaoTest {
         assertThat(qtd(ler("/api/pendencias", gerente), "prontasAtrasadas") - antes).isEqualTo(1);
         assertThat(ler("/api/pendencias", login(OPERADOR))).isEmpty();
     }
+
+    private long eventoId(long unidade, String nome, LocalDate dia, String situacao, int hora) {
+        return jdbc.sql("""
+                INSERT INTO evento (unidade_id, nome, contratante, local, inicio, fim, veiculos_previstos, capacidade,
+                    equipe_prevista, responsavel, situacao)
+                VALUES (:unidade, :nome, 'Cliente', 'Local', :inicio, :fim, 10, 10, 2, 'Pedro', :situacao)
+                """).param("unidade", unidade).param("nome", nome).param("inicio", dia.atTime(hora, 30))
+                .param("fim", dia.atTime(23, 59)).param("situacao", situacao)
+                .update() == 1
+                ? jdbc.sql("SELECT MAX(id) FROM evento").query(Long.class).single() : 0;
+    }
+
+    private void escala(long unidade, long evento, String situacao) {
+        jdbc.sql("""
+                INSERT INTO escala (unidade_id, evento_id, inicio, fim, responsavel, situacao)
+                VALUES (:unidade, :evento, :inicio, :fim, 'Pedro', :situacao)
+                """).param("unidade", unidade).param("evento", evento).param("inicio", hoje().plusDays(1).atTime(8, 0))
+                .param("fim", hoje().plusDays(1).atTime(20, 0)).param("situacao", situacao).update();
+    }
+
+    @Test
+    void eventoAmanhaSemEscalaContaSoOsSemEscalaAtivaEIdentificaOMaisCedo() throws Exception {
+        String dono = login(PROPRIETARIO);
+        long base = qtd(ler("/api/pendencias", dono), "eventoAmanhaSemEscala");
+        LocalDate amanha = hoje().plusDays(1);
+        long semEscala = eventoId(1, "Casamento Zeta", amanha, "CONFIRMADO", 6);
+        long comEscala = eventoId(1, "Com escala", amanha, "CONFIRMADO", 7);
+        escala(1, comEscala, "CONFIRMADA");
+        long escalaCancelada = eventoId(2, "Escala cancelada", amanha, "PLANEJADO", 8);
+        escala(2, escalaCancelada, "CANCELADA");
+        eventoId(1, "Cancelado", amanha, "CANCELADO", 9);
+        eventoId(1, "Hoje", hoje(), "CONFIRMADO", 9);
+        eventoId(1, "Depois de amanha", hoje().plusDays(2), "CONFIRMADO", 9);
+
+        JsonNode depois = ler("/api/pendencias", dono);
+        assertThat(qtd(depois, "eventoAmanhaSemEscala") - base).isEqualTo(2);
+        JsonNode i = item(depois, "eventoAmanhaSemEscala");
+        assertThat(i.get("nivel").asText()).isEqualTo("INFO");
+        assertThat(i.get("rota").asText()).isEqualTo("/app/escalas");
+        if (base == 0) {
+            assertThat(i.get("proximoId").asLong()).isEqualTo(semEscala);
+            assertThat(i.get("proximoNome").asText()).isEqualTo("Casamento Zeta");
+            assertThat(i.get("proximaHora").asText()).isEqualTo("06:30");
+            assertThat(i.get("proximaUnidade").asText()).isNotBlank();
+        }
+    }
+
+    @Test
+    void eventoAmanhaSemEscalaRespeitaUnidadesDoGerenteEOperadorNaoVe() throws Exception {
+        usuarios.findById(2L).orElseThrow().definirUnidades(Set.of(1L));
+        usuarios.flush();
+        String gerente = login(GERENTE);
+        long antes = qtd(ler("/api/pendencias", gerente), "eventoAmanhaSemEscala");
+        eventoId(2, "Outra unidade", hoje().plusDays(1), "CONFIRMADO", 10);
+        assertThat(qtd(ler("/api/pendencias", gerente), "eventoAmanhaSemEscala") - antes).isZero();
+        eventoId(1, "Minha unidade", hoje().plusDays(1), "CONFIRMADO", 10);
+        assertThat(qtd(ler("/api/pendencias", gerente), "eventoAmanhaSemEscala") - antes).isEqualTo(1);
+        assertThat(ler("/api/pendencias", login(OPERADOR))).isEmpty();
+    }
 }

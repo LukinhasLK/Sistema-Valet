@@ -60,7 +60,7 @@ describe('PainelAtencao: Avisos', () => {
     expect(links[1].getAttribute('href')).toBe('/app/pagamentos-manobristas?detalhe=9&aba=historico');
     expect(within(secao).getByRole('link', { name: 'Ver todas' }).getAttribute('href')).toBe('/app/notificacoes');
     const ordem = [...document.querySelectorAll('section')].map((x) => x.querySelector('h3')?.textContent);
-    expect(ordem).toEqual(['Avisos', 'Hoje o Perdidinho disse']);
+    expect(ordem).toEqual(['Avisos', 'Hoje o Perdidinho disse', 'Como faço…?']);
   });
   it('"Marcar como lidas" chama o serviço; só aparece com não lidas', () => {
     const a = avisosDe([notificacao({})]);

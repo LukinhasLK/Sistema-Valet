@@ -100,16 +100,33 @@ export function resumoMensal(fichas: Ficha[], ano: number, unidadeId: number): R
   return meses;
 }
 
-/** Dia da semana com maior faturamento bruto no período. */
-export function melhorDiaDaSemana(fichas: Ficha[]): { dia: string; total: number } | null {
-  if (!fichas.length) return null;
+/** Faturamento bruto somado por dia da semana (0 = domingo); fichas canceladas não contam. */
+function brutoPorDiaDaSemana(fichas: Ficha[]): number[] {
   const totais = new Array(7).fill(0);
   for (const ficha of fichas) {
+    if (ficha.situacao === 'CANCELADA') continue;
     const indice = DIAS_SEMANA.indexOf(diaDaSemana(ficha.data) as (typeof DIAS_SEMANA)[number]);
     totais[indice] = round2(totais[indice] + ficha.totalBruto);
   }
+  return totais;
+}
+
+/** Dia da semana com maior faturamento bruto no período (ignora fichas canceladas). */
+export function melhorDiaDaSemana(fichas: Ficha[]): { dia: string; total: number } | null {
+  if (!fichas.some((f) => f.situacao !== 'CANCELADA')) return null;
+  const totais = brutoPorDiaDaSemana(fichas);
   const melhor = totais.indexOf(Math.max(...totais));
   return { dia: DIAS_SEMANA[melhor], total: totais[melhor] };
+}
+
+/** Dia da semana com menor faturamento bruto entre os que tiveram ficha (ignora canceladas). */
+export function piorDiaDaSemana(fichas: Ficha[]): { dia: string; total: number } | null {
+  const ativas = fichas.filter((f) => f.situacao !== 'CANCELADA');
+  if (!ativas.length) return null;
+  const totais = brutoPorDiaDaSemana(ativas);
+  const comFicha = new Set(ativas.map((f) => DIAS_SEMANA.indexOf(diaDaSemana(f.data) as (typeof DIAS_SEMANA)[number])));
+  const pior = [...comFicha].reduce((p, i) => (totais[i] < totais[p] ? i : p));
+  return { dia: DIAS_SEMANA[pior], total: totais[pior] };
 }
 
 /** Quantos dias cada manobrista trabalhou no mês/ano e quanto recebeu. */

@@ -4,8 +4,16 @@ import { useUsuario } from '../estado/auth';
 import { useFichas } from '../estado/fichas';
 import { useUnidades } from '../estado/unidades';
 import type { Ficha, NivelAcesso } from '../modelos';
+import { useBuscarDadosDasFalas } from './falas-servidor';
 import { Fala, memoriaServico, MemoriaFalas, useFalaAtiva, diaSP } from './falas-estado';
 import { ItemPendencia, PendenciaServidor, proximaMeiaNoiteSP, registrarAceno, rotaDoRascunho, usePendenciasStore, useSilenciado } from './pendencias';
+import {
+  ConquistasServidor, DiariasAPagar, falaComparacaoMes, falaDiarias, falaFechamentoMes, falaMelhorDia, falasConquistas, falasForaDoPadrao,
+} from './falas-mes';
+import { falaAniversario, falaEventoAmanha, falaNovidade, falaPico, primeiraFicha } from './falas-extras';
+import { novidadesNaoVistas, useNovidadesVistas } from './novidades-vistas';
+import type { Novidade } from '../onboarding/novidades';
+import { arred, ativas, diasEntre, plural, somarDias } from './falas-util';
 import { formatarData } from './periodo';
 import { podeAcessar, rotaInicial } from './permissoes';
 import { lerRascunho, listarRascunhos, ResumoRascunho } from './rascunho-ficha';
@@ -31,21 +39,7 @@ export const NEGATIVO_REFORCO = 7;
 /** Fala 6: a ficha mais antiga precisa ter pelo menos estes dias. */
 export const PRONTA_ATRASO_MIN_DIAS = 2;
 
-const plural = (n: number, um: string, varios: string) => (n === 1 ? um : varios);
-
-/* ------------------------------------------------------------------------- */
-/* Datas                                                                      */
-/* ------------------------------------------------------------------------- */
-
-export function somarDias(dataIso: string, dias: number): string {
-  const [a, m, d] = dataIso.split('-').map(Number);
-  return new Date(Date.UTC(a, m - 1, d + dias)).toISOString().slice(0, 10);
-}
-
-export function diasEntre(deIso: string, ateIso: string): number {
-  const t = (s: string) => { const [a, m, d] = s.split('-').map(Number); return Date.UTC(a, m - 1, d); };
-  return Math.round((t(ateIso) - t(deIso)) / 86_400_000);
-}
+export { diasEntre, somarDias };
 
 const HORA = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
 
@@ -65,10 +59,21 @@ export interface DadosFalas {
   /** A resposta de /api/pendencias já chegou (sem ela, as falas 1 e 6 não acontecem). */
   pendenciasCarregadas: boolean;
   rascunhos: RascunhoParaFala[];
+  /** Usuário logado (conquista de fichas lançadas por ele). */
+  usuarioId?: number | null;
+  /** Dados do servidor da etapa 2: nulos enquanto não chegaram (a fala correspondente não acontece). */
+  servidor?: {
+    conquistas: ConquistasServidor | null;
+    /** Resultado do mês anterior (divisão de lucro; só o proprietário). */
+    lucroMesAnterior: number | null;
+    diarias: DiariasAPagar | null;
+  };
+  /** Conquistas já ditas: `{ [falaId]: dia }`. */
+  conquistasDitasEm?: Record<string, string>;
+  /** Etapa 3: novidades do nível ainda não vistas pelo usuário (mais nova primeiro). */
+  novidadesNaoVistas?: Novidade[];
 }
 
-const ativas = (fichas: Ficha[]) => fichas.filter((f) => f.situacao !== 'CANCELADA');
-const arred = (n: number) => Math.round(n * 100) / 100;
 
 /** Fala 1: resumo de ontem. */
 function falaResumoOntem(d: DadosFalas, hoje: string, validaAte: number): Fala | null {
@@ -188,7 +193,24 @@ export function gerarFalas(dados: DadosFalas, nivel: NivelAcesso | null | undefi
     falas.push(...falasUnidadeNegativa(dados, dia, validaAte));
     const seis = falaProntasAtrasadas(dados, dia, validaAte);
     if (seis) falas.push(seis);
+    // Etapa 2: resumos do mês, fichas fora do padrão e diárias (nunca para o operador: têm dinheiro ou visão de gestão).
+    for (const f of [
+      falaComparacaoMes(dados.fichas, dia, validaAte),
+      falaMelhorDia(dados.fichas, dia, validaAte),
+      falaFechamentoMes({ fichas: dados.fichas, nivel, lucro: dados.servidor?.lucroMesAnterior ?? null }, dia, validaAte),
+      falaDiarias(dados.servidor?.diarias, dia, validaAte),
+    ]) if (f) falas.push(f);
+    falas.push(...falasForaDoPadrao(dados.fichas, validaAte));
+    // Etapa 3: evento de amanhã sem escala e dia cheio da unidade (gestão).
+    for (const f of [falaEventoAmanha(dados.pendencias, dados.pendenciasCarregadas, validaAte), falaPico(dados.fichas, dados.unidades, dia, hoje, validaAte)]) if (f) falas.push(f);
   }
+  const aniversario = falaAniversario(primeiraFicha(dados.fichas, nivel, dados.usuarioId), dia, validaAte);
+  if (aniversario) falas.push(aniversario);
+  const novidade = falaNovidade(dados.novidadesNaoVistas ?? [], nivel, validaAte);
+  if (novidade) falas.push(novidade);
+  falas.push(...falasConquistas({
+    fichas: dados.fichas, usuarioId: dados.usuarioId, nivel, conquistas: dados.servidor?.conquistas, ditasEm: dados.conquistasDitasEm ?? {},
+  }, dia, validaAte));
   falas.push(...falasRascunho(dados, dia, validaAte));
   return falas.sort((a, b) => a.prioridade - b.prioridade || a.numero - b.numero);
 }
@@ -232,8 +254,10 @@ export function decidirBalao({ falas, memoria, agora, silenciado, canal }: Entra
   const doDia = memoria.dia === dia ? memoria : { ...memoria, baloes: 0, faixas: 0 };
   if (canal === 'balao' ? doDia.baloes >= MAX_BALOES_DIA : doDia.faixas >= MAX_FAIXAS_DIA) return null;
   if (agora - doDia.ultimoEm < INTERVALO_BALAO_MS) return null;
+  // Encanto (P4: conquista, aniversário, novidade) só vira balão se o dia não tiver nenhuma fala de prejuízo/erro ou de ação com prazo (P1/P2).
+  const urgenteNoDia = falas.some((f) => f.prioridade <= 2 && f.canais.includes('balao'));
   return falas
-    .filter((f) => f.canais.includes('balao') && f.validaAte > agora && memoria.ditas[f.id] !== f.chave)
+    .filter((f) => f.canais.includes('balao') && f.validaAte > agora && memoria.ditas[f.id] !== f.chave && !(f.prioridade === 4 && urgenteNoDia))
     .sort((a, b) => a.prioridade - b.prioridade || a.numero - b.numero)[0] ?? null;
 }
 
@@ -323,13 +347,15 @@ interface OpcoesMotor {
   pathname: string;
   /** Campo focado, tour, convite, modal, paleta, painel aberto, outro Perdidinho com olhos à vista… */
   bloqueado: boolean;
+  /** O painel do ajudante está aberto (o histórico precisa dos dados do servidor mesmo fora da tela inicial). */
+  painelAberto?: boolean;
 }
 
 /**
  * Motor das falas: gera as falas vivas, escolhe a próxima e, depois de 1,5 s sem bloqueio, publica em `useFalaAtiva`.
  * Devolve as falas do histórico do painel e os itens ATENÇÃO derivados (fala 5).
  */
-export function useMotorDeFalas({ canal, pathname, bloqueado }: OpcoesMotor): { falas: Fala[]; itensAtencao: ItemPendencia[] } {
+export function useMotorDeFalas({ canal, pathname, bloqueado, painelAberto = false }: OpcoesMotor): { falas: Fala[]; itensAtencao: ItemPendencia[] } {
   const usuario = useUsuario();
   const usuarioId = usuario?.id ?? null;
   const nivel = usuario?.nivel ?? null;
@@ -338,7 +364,10 @@ export function useMotorDeFalas({ canal, pathname, bloqueado }: OpcoesMotor): { 
   const servidor = usePendenciasStore((s) => (s.usuarioId === usuarioId ? s.itens : null));
   const carregadoEm = usePendenciasStore((s) => s.carregadoEm);
   const silenciado = useSilenciado();
+  const vistas = useNovidadesVistas((s) => (usuarioId !== null ? s.mapa[usuarioId] : undefined));
   const [versao, setVersao] = useState(0);
+  const rotaOk = rotaPermiteFala(pathname, nivel, canal);
+  const servidorDados = useBuscarDadosDasFalas(usuarioId, nivel, rotaOk || painelAberto);
   const [abaOculta, setAbaOculta] = useState(() => typeof document !== 'undefined' && document.hidden);
 
   // Rascunho mora no aparelho; relógio: reavalia o intervalo de 15 min e a virada do dia.
@@ -362,16 +391,19 @@ export function useMotorDeFalas({ canal, pathname, bloqueado }: OpcoesMotor): { 
     if (usuarioId === null) return [];
     const rascunhos = podeAcessar(nivel, 'fichas/nova') ? lerRascunhosParaFala(usuarioId, pathname) : [];
     return gerarFalas(
-      { fichas, unidades, pendencias: servidor ?? [], pendenciasCarregadas: servidor !== null && carregadoEm > 0, rascunhos },
+      {
+        fichas, unidades, pendencias: servidor ?? [], pendenciasCarregadas: servidor !== null && carregadoEm > 0, rascunhos,
+        usuarioId, servidor: servidorDados, conquistasDitasEm: memoriaServico.ler(usuarioId).ditasEm ?? {},
+        novidadesNaoVistas: novidadesNaoVistas(nivel, vistas),
+      },
       nivel,
     );
     // `carregadoEm`, `pathname` e `versao` são gatilhos de releitura (resposta nova, troca de tela, relógio).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [usuarioId, nivel, fichas, unidades, servidor, carregadoEm, pathname, versao]);
+  }, [usuarioId, nivel, fichas, unidades, servidor, servidorDados, carregadoEm, pathname, versao, vistas]);
 
   const itensAtencao = useMemo(() => itensDeAtencaoDasFalas(falas), [falas]);
 
-  const rotaOk = rotaPermiteFala(pathname, nivel, canal);
   const candidata = useMemo(
     () => (usuarioId !== null && rotaOk
       ? decidirBalao({ falas, memoria: memoriaServico.ler(usuarioId), agora: Date.now(), silenciado, canal })

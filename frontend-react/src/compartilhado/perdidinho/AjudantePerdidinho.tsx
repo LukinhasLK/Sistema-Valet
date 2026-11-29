@@ -11,6 +11,8 @@ import { roteiroDo } from '../../nucleo/onboarding/roteiros';
 import type { HumorMascote } from '../../nucleo/onboarding/mascote';
 import { useAvisos, useNotificacoesDisponiveis } from '../../nucleo/servicos/notificacoes';
 import { useMotorDeFalas } from '../../nucleo/servicos/falas';
+import { novidadesNaoVistas, novidadesServico, useNovidadesVistas } from '../../nucleo/servicos/novidades-vistas';
+import type { Novidade } from '../../nucleo/onboarding/novidades';
 import { memoriaServico, useFalaAtiva } from '../../nucleo/servicos/falas-estado';
 import {
   decidirAceno, humorDasPendencias, pendenciasServico, registrarAceno, resumir, silencioServico, TIPOS_PREJUIZO, usePendencias, usePresenca,
@@ -140,6 +142,10 @@ export function AjudantePerdidinho({ variante, aoMudarGaveta }: Props) {
   const { itens: itensServidor, carregadoEm, falhou } = usePendencias(pathname);
   const navegar = useNavigate();
   const [aberto, setAberto] = useState(false);
+  // Novidades ainda não vistas ao abrir (a seção "Novidades" as mostra nesta abertura; abrir já as marca como vistas) e pergunta vinda da paleta.
+  const [novidadesAbertura, setNovidadesAbertura] = useState<Novidade[]>([]);
+  const [consultaAbertura, setConsultaAbertura] = useState('');
+  const vistas = useNovidadesVistas((s) => (usuario ? s.mapa[usuario.id] : undefined));
   const [acenando, setAcenando] = useState(false);
   const [anuncio, setAnuncio] = useState('');
   const botao = useRef<HTMLButtonElement>(null);
@@ -160,7 +166,7 @@ export function AjudantePerdidinho({ variante, aoMudarGaveta }: Props) {
   const naoLidas = avisos.total ?? 0;
   // Falas do Perdidinho (na barra no desktop, faixa no celular): só em momento livre, uma por vez.
   const bloqueadoParaFala = campoFocado || tourAtivo || conviteAberto || convitePendente || paletaAberta || aberto || comPresenca;
-  const { falas, itensAtencao } = useMotorDeFalas({ canal: barra ? 'balao' : 'faixa', pathname, bloqueado: bloqueadoParaFala });
+  const { falas, itensAtencao } = useMotorDeFalas({ canal: barra ? 'balao' : 'faixa', pathname, bloqueado: bloqueadoParaFala, painelAberto: aberto });
   const falaAtiva = useFalaAtiva((s) => s.ativa);
   const itens = useMemo(
     () => (itensAtencao.length ? [...itensServidor, ...itensAtencao].sort((a, b) => ORDEM_NIVEL[a.nivel] - ORDEM_NIVEL[b.nivel]) : itensServidor),
@@ -303,10 +309,28 @@ export function AjudantePerdidinho({ variante, aoMudarGaveta }: Props) {
     } else if (resumo.urgentes === 0) setAnuncio('');
   }, [resumo.urgentes, itens, carregadoEm]);
 
-  function abrir() {
+  function abrir(consulta = '') {
+    if (usuario) {
+      const novas = novidadesNaoVistas(usuario.nivel, vistas);
+      setNovidadesAbertura(novas);
+      novidadesServico.marcarVistas(usuario.id, novas.map((n) => n.id));
+    }
+    setConsultaAbertura(consulta);
     setAberto(true);
     void pendenciasServico.atualizar(true);
   }
+
+  // Pedido da paleta de comandos ("Ajuda" → escolher uma pergunta): só o Perdidinho que está visível atende (os dois ficam montados).
+  const pedidoAjuda = useInterface((s) => s.pedidoAjuda);
+  const ultimoPedido = useRef(pedidoAjuda?.n ?? 0);
+  const abrirAtual = useRef(abrir);
+  abrirAtual.current = abrir;
+  useEffect(() => {
+    if (!pedidoAjuda || pedidoAjuda.n === ultimoPedido.current) return;
+    ultimoPedido.current = pedidoAjuda.n;
+    if (!botao.current || botao.current.getClientRects().length === 0) return;
+    abrirAtual.current(pedidoAjuda.consulta);
+  }, [pedidoAjuda]);
 
   function fechar(devolverFoco = false) {
     setAberto(false);
@@ -370,7 +394,7 @@ export function AjudantePerdidinho({ variante, aoMudarGaveta }: Props) {
       {createPortal(
         <AnimatePresence>
           {aberto && (
-            <PainelAtencao key="painel" id={idPainel} variante={barra ? 'gaveta' : 'folha'} itens={itens}
+            <PainelAtencao key="painel" id={idPainel} variante={barra ? 'gaveta' : 'folha'} itens={itens} nivel={usuario.nivel} novidades={novidadesAbertura} consultaInicial={consultaAbertura}
               botao={botao} falas={falas.filter((f) => f.noPainel)} avisos={avisosDisponiveis ? avisos : null} silenciado={silenciado} temTour={temTour} comPendencia={mostraNumero}
               aoFechar={fechar}
               aoSilenciar={() => { silencioServico.silenciar(usuario.id); fechar(true); }}

@@ -48,6 +48,7 @@ public class PendenciaService {
             prontasAtrasadas(itens, acesso, hoje);
             adicionar(itens, "diariasAConferir", Nivel.ATENCAO, diariasAConferir(acesso, hoje), "/app/pagamentos-manobristas");
             adicionar(itens, "manobristasAPagar", Nivel.ATENCAO, manobristasAPagar(acesso), "/app/pagamentos-manobristas");
+            eventoAmanhaSemEscala(itens, acesso, hoje);
             adicionar(itens, "eventosHojeAmanha", Nivel.INFO, eventosHojeAmanha(acesso, hoje), "/app/eventos");
             if (nivel == NivelAcesso.PROPRIETARIO) {
                 adicionar(itens, "fichasAbertasMes", Nivel.ATENCAO, fichasEmEdicaoMes(acesso, hoje), "/app/divisao-lucro");
@@ -141,6 +142,30 @@ public class PendenciaService {
         return contar("SELECT COUNT(*) FROM evento e WHERE e.situacao <> 'CANCELADO' AND e.fim > :de AND e.inicio < :ate"
                 + escopo(acesso, "e.unidade_id", p), p);
     }
+
+    /**
+     * Eventos que começam amanhã (fuso do negócio), não cancelados e sem escala não cancelada ligada a eles. Traz nome,
+     * unidade e hora do que começa mais cedo (alimenta a fala "Amanhã: evento… Já combinou a equipe?").
+     */
+    private void eventoAmanhaSemEscala(List<PendenciaDto> itens, AcessoUnidades acesso, LocalDate hoje) {
+        var p = new HashMap<String, Object>();
+        p.put("de", hoje.plusDays(1).atStartOfDay());
+        p.put("ate", hoje.plusDays(2).atStartOfDay());
+        var eventos = jdbc.sql("""
+                SELECT e.id, e.nome, e.inicio, u.nome AS unidade FROM evento e JOIN unidade u ON u.id = e.unidade_id
+                WHERE e.situacao <> 'CANCELADO' AND e.inicio >= :de AND e.inicio < :ate
+                  AND NOT EXISTS (SELECT 1 FROM escala s WHERE s.evento_id = e.id AND s.situacao <> 'CANCELADA')
+                """ + escopo(acesso, "e.unidade_id", p) + " ORDER BY e.inicio, e.id")
+                .params(p)
+                .query((rs, i) -> new EventoSemEscala(rs.getLong("id"), rs.getString("nome"), rs.getTimestamp("inicio").toLocalDateTime(), rs.getString("unidade")))
+                .list();
+        if (eventos.isEmpty()) return;
+        var primeiro = eventos.get(0);
+        String hora = primeiro.inicio().toLocalTime().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
+        itens.add(PendenciaDto.eventoAmanhaSemEscala(eventos.size(), "/app/escalas", primeiro.nome(), primeiro.unidade(), hora, primeiro.id()));
+    }
+
+    private record EventoSemEscala(long id, String nome, java.time.LocalDateTime inicio, String unidade) { }
 
     /** Fichas do mês corrente que ainda não foram fechadas (nem canceladas): são as que travam a divisão de lucro. */
     private long fichasAbertasMes(AcessoUnidades acesso, LocalDate hoje) {
