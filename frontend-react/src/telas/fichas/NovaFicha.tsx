@@ -22,7 +22,7 @@ import {
   calcLiquidoCartao, calcSaldoFinal, calcTaxaDescontada, calcTotalBruto, calcTotalCarros, calcTotalDespesas, calcTotalDiarias,
 } from '../../nucleo/servicos/calc';
 import {
-  avisoDaData, MotivoFicha, resumirMotivos, textoSaldo, textoSemForma, textoSemRecebimento, textoTicketAnterior, textoTicketMenor, ultimaFichaAntes,
+  avisoDaData, avisoDiariasForaDoControle, MotivoFicha, resumirMotivos, textoSaldo, textoSemForma, textoSemRecebimento, textoTicketAnterior, textoTicketMenor, ultimaFichaAntes,
 } from '../../nucleo/servicos/falas';
 import type { Forma, TipoPix } from '../../nucleo/servicos/pagamentos-manobristas';
 import { hojeIso } from '../../nucleo/servicos/periodo';
@@ -123,6 +123,8 @@ export default function NovaFicha() {
 
   const [emEdicao, setEmEdicao] = useState<Ficha | null>(null);
   const [etapa, setEtapa] = useState(0);
+  const [inicioControle, setInicioControle] = useState<string | null>(null);
+  useEffect(() => { void fichasServico.inicioControleDiarias().then(setInicioControle); }, []);
   const [novoManobristaAberto, setNovoManobristaAberto] = useState(false);
   const [enviado, setEnviado] = useState(false);
   const [salvando, setSalvando] = useState(false);
@@ -370,6 +372,10 @@ export default function NovaFicha() {
   if (despesas.some((d) => !linhaDespesaValida(d))) bloqueio('Complete a descrição e o valor de cada despesa.', '.linha--despesa input', 3, false);
 
   const avisosFala: MotivoFicha[] = [];
+  const textoForaDoControle = !emEdicao
+    ? avisoDiariasForaDoControle(v.data ?? '', inicioControle, equipe.some((l) => l.manobristaId !== null && (l.diaria ?? 0) > 0))
+    : null;
+  if (textoForaDoControle) avisosFala.push({ texto: textoForaDoControle, campo: '#data', etapa: 2, bloqueia: false, anunciar: false });
   const mostrarAvisosDeValor = tocouRecebimento || enviado || noResumoDoCelular;
   if (mostrarAvisosDeValor && totalCarros > 0 && !recebeuAlgo) {
     avisosFala.push({ texto: textoSemRecebimento(totalCarros), campo: '[name="valorDinheiro"]', etapa: 3, bloqueia: false });
@@ -676,6 +682,7 @@ export default function NovaFicha() {
                 })}
 
                 {manobristaRepetido && <p className="pf-error secao__aviso">O mesmo manobrista foi escolhido mais de uma vez.</p>}
+                {textoForaDoControle && <p className="secao__vazio secao__aviso" role="status">{textoForaDoControle} A marcação de pagamento não gera pagamento nessa data.</p>}
 
                 <div className="secao__links">
                   <button type="button" className="pf-link-btn" onClick={() => setEquipe((l) => [...l, novaLinha(!!emEdicao)])}>+ Adicionar Manobrista</button>

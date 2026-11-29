@@ -1,7 +1,7 @@
 import { Ficha } from '../modelos';
 import {
   decidirBalao, gerarFalas, INTERVALO_BALAO_MS, itensDeAtencaoDasFalas, resumirMotivos, rotaPermiteFala, sequenciasNegativas, somarDias,
-  textoSaldo, ultimaFichaAntes, avisoDaData, type DadosFalas,
+  textoSaldo, ultimaFichaAntes, avisoDaData, avisoDiariasForaDoControle, type DadosFalas,
 } from './falas';
 import { diaSP, memoriaServico } from './falas-estado';
 import type { PendenciaServidor } from './pendencias';
@@ -189,6 +189,13 @@ describe('fala 10', () => {
   });
   it('saldo negativo tem texto com o valor e convida a lançar', () => {
     expect(textoSaldo(-80)).toMatch(/^O saldo ficou -R\$\s80,00\. Se estiver certo, pode lançar\.$/);
+  });
+  it('aviso de diárias fora do controle: só antes da virada e com diária', () => {
+    const msg = 'Antes de 23/11/2026 as diárias não entram no controle de pagamentos. A ficha salva normalmente.';
+    expect(avisoDiariasForaDoControle('2026-11-20', '2026-11-23', true)).toBe(msg);
+    expect(avisoDiariasForaDoControle('2026-11-23', '2026-11-23', true)).toBeNull();
+    expect(avisoDiariasForaDoControle('2026-11-20', '2026-11-23', false)).toBeNull();
+    expect(avisoDiariasForaDoControle('2026-11-20', null, true)).toBeNull();
   });
   it('última ficha da unidade: anterior por data e turno, sem canceladas', () => {
     const fs = [

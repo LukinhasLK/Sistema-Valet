@@ -77,6 +77,24 @@ class CorrecaoDataFichaIntegracaoTest {
     private static String br(LocalDate d) { return d.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")); }
 
     @Test
+    void fichaAntesDoCorteSalvaSemDiariaNemPagamentoEDepoisDoCorteContinuaCriando() throws Exception {
+        String dono = login("lucasrodrigues.10@icloud.com");
+        long un = unidade(dono);
+        long pessoa = manobrista(dono);
+        corte(errada.minusDays(10));
+        mvc.perform(com(get("/api/fichas/controle-diarias"), dono)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.inicio").value(errada.minusDays(10).toString()));
+
+        long antes = fichaPaga(dono, un, pessoa, errada.minusDays(20));
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM ficha_manobrista WHERE ficha_id = :f").param("f", antes).query(Long.class).single()).isEqualTo(1);
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM diaria_a_pagar WHERE ficha_id = :f").param("f", antes).query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM pagamento_manobrista p WHERE p.manobrista_id = :m").param("m", pessoa).query(Long.class).single()).isZero();
+
+        long depois = fichaPaga(dono, un, pessoa, errada);
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM diaria_a_pagar WHERE ficha_id = :f").param("f", depois).query(Long.class).single()).isEqualTo(1);
+    }
+
+    @Test
     void corrigeDataComDiariaPagaMantendoPagamentoEValores() throws Exception {
         String dono = login("lucasrodrigues.10@icloud.com");
         corte(errada.minusYears(1));

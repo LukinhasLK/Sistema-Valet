@@ -84,10 +84,19 @@ public class FichaService {
         auditar(ficha, ator.id(), "CRIAR", null);
         notificacoes.registrar(CategoriaNotificacao.FICHA_CRIADA, ficha.getId(), ficha.getUnidadeId());
         var equipe = Objects.requireNonNullElse(pedido.manobristas(), List.<ManobristaFichaDto>of());
+        // Antes da virada do controle de diárias o sistema não controla diárias: a ficha salva só com a equipe e os valores.
+        var corte = inicioControleDiarias();
+        if (corte != null && ficha.getData().isBefore(corte)) return FichaResponse.de(ficha);
         for (var linha : equipe.stream().sorted(java.util.Comparator.comparing(ManobristaFichaDto::manobristaId)).toList()) {
             registrarDiaria(ficha, linha, ator);
         }
         return FichaResponse.de(ficha);
+    }
+
+    @Transactional(readOnly = true)
+    public java.time.LocalDate inicioControleDiarias() {
+        return jdbc.sql("SELECT data_corte FROM controle_diarias_inicio WHERE id = 1")
+                .query(java.time.LocalDate.class).optional().orElse(null);
     }
 
     private void registrarDiaria(Ficha ficha, ManobristaFichaDto linha, UsuarioLogado ator) {

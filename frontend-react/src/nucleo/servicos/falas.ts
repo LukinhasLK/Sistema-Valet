@@ -275,6 +275,15 @@ export function avisoDaData(data: string, hoje: string): string | null {
   return null;
 }
 
+/**
+ * Aviso (não bloqueia): antes da virada do controle de diárias o sistema não controla pagamentos de diárias.
+ * Só aparece com data anterior ao início e ao menos um manobrista com diária maior que zero.
+ */
+export function avisoDiariasForaDoControle(data: string, inicio: string | null, temDiaria: boolean): string | null {
+  if (!inicio || !temDiaria || !/^\d{4}-\d{2}-\d{2}$/.test(data) || data >= inicio) return null;
+  return `Antes de ${formatarData(inicio)} as diárias não entram no controle de pagamentos. A ficha salva normalmente.`;
+}
+
 /** A primeira fala + "e mais N". Sem motivos, nada. */
 export function resumirMotivos(motivos: MotivoFicha[]): { texto: string; primeiro: MotivoFicha } | null {
   if (!motivos.length) return null;

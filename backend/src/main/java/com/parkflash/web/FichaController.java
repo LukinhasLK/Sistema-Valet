@@ -32,6 +32,12 @@ public class FichaController {
         return servico.listar(AcessoUnidades.de(ator));
     }
 
+    @GetMapping("/controle-diarias")
+    @Operation(summary = "Data de início do controle de diárias (antes dela as diárias não são controladas)")
+    public java.util.Map<String, java.time.LocalDate> controleDiarias() {
+        return java.util.Collections.singletonMap("inicio", servico.inicioControleDiarias());
+    }
+
     @GetMapping("/{id}")
     public FichaResponse detalhar(@PathVariable Long id, @AuthenticationPrincipal UsuarioLogado ator) {
         return servico.detalhar(id, AcessoUnidades.de(ator));

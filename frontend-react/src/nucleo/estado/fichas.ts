@@ -127,7 +127,16 @@ export function diariasPorManobrista(fichas: Ficha[], mes: number, ano: number):
 
 const atuais = () => useFichas.getState().fichas;
 
+let inicioControle: Promise<string | null> | null = null;
+
 export const fichasServico = {
+  /** Início do controle de diárias (uma vez só, com cache); null se não conseguir buscar. */
+  inicioControleDiarias(): Promise<string | null> {
+    inicioControle ??= api.get<{ inicio: string | null }>(`${URL}/controle-diarias`)
+      .then((r) => r.inicio ?? null)
+      .catch(() => { inicioControle = null; return null; });
+    return inicioControle;
+  },
   async carregar() {
     useFichas.setState({ fichas: await api.get<Ficha[]>(URL) });
   },
