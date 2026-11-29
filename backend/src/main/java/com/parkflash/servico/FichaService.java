@@ -156,7 +156,7 @@ public class FichaService {
         var corte = jdbc.sql("SELECT data_corte FROM controle_diarias_inicio WHERE id = 1")
                 .query(java.time.LocalDate.class).optional().orElse(null);
         if (corte != null && novaData.isBefore(corte)) {
-            throw new RegraInvalidaException("A nova data é anterior ao início do controle de diárias (" + corte + ").");
+            throw new RegraInvalidaException("A nova data é anterior ao início do controle de diárias (" + br(corte) + ").");
         }
         if (corte != null && dataAntiga.isBefore(corte)) {
             // Cruzar o corte passaria a exigir diárias que nunca foram controladas nesta ficha.
@@ -167,7 +167,7 @@ public class FichaService {
                     """).param("id", id).query(Boolean.class).single();
             if (semDiaria) {
                 throw new RegraInvalidaException("Esta ficha é anterior ao início do controle de diárias e tem manobristas sem diária reconhecida; "
-                        + "mover para depois de " + corte + " criaria pendências de pagamento. Mantenha a data antes do início do controle.");
+                        + "mover para depois de " + br(corte) + " criaria pendências de pagamento. Mantenha a data antes do início do controle.");
             }
         }
         boolean ocupado = jdbc.sql("""
@@ -188,8 +188,8 @@ public class FichaService {
         } catch (org.springframework.dao.DataIntegrityViolationException e) {
             throw duplicada();
         }
-        auditar(ficha, ator.id(), "CORRIGIR_DATA", "De " + dataAntiga + " (" + turnoAntigo.getRotulo()
-                + ") para " + novaData + " (" + novoTurno.getRotulo() + "). Motivo: " + motivo);
+        auditar(ficha, ator.id(), "CORRIGIR_DATA", "De " + br(dataAntiga) + " (" + maiuscula(turnoAntigo.getRotulo())
+                + ") para " + br(novaData) + " (" + maiuscula(novoTurno.getRotulo()) + "). Motivo: " + motivo);
 
         // Só há mês afetado quando a ficha troca de mês; no mesmo mês o resultado mensal não muda.
         var mesAntigo = java.time.YearMonth.from(dataAntiga);
@@ -314,6 +314,14 @@ public class FichaService {
 
     private Ficha buscar(Long id) {
         return fichas.findById(id).filter(ficha -> ficha.getSituacao() != SituacaoFicha.CANCELADA).orElseThrow(() -> new NaoEncontradoException("Ficha não encontrada."));
+    }
+
+    private static String br(java.time.LocalDate d) {
+        return d.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+    }
+
+    private static String maiuscula(String t) {
+        return t == null || t.isEmpty() ? t : Character.toUpperCase(t.charAt(0)) + t.substring(1);
     }
 
     private static ConflitoException duplicada() {

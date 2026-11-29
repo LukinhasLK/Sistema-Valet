@@ -170,10 +170,11 @@ export default function Unidades() {
             <div className="pf-field">
               <label className="pf-label" htmlFor="u-google">ID da agenda do Google (opcional)</label>
               <input id="u-google" type="text" placeholder="exemplo@group.calendar.google.com" autoComplete="off"
-                autoCapitalize="none" spellCheck={false} aria-describedby="u-google-ajuda" {...f.campo('googleCalendarId')} />
-              {f.invalido('googleCalendarId') && <span className="pf-error">Use o ID da agenda, como abc123@group.calendar.google.com.</span>}
+                autoCapitalize="none" spellCheck={false} aria-invalid={f.invalido('googleCalendarId') || undefined}
+                aria-describedby={f.invalido('googleCalendarId') ? 'u-google-erro u-google-ajuda' : 'u-google-ajuda'} {...f.campo('googleCalendarId')} />
+              {f.invalido('googleCalendarId') && <span id="u-google-erro" className="pf-error">Use o ID da agenda, como abc123@group.calendar.google.com.</span>}
               <span id="u-google-ajuda" className="campo-ajuda">
-                No Google Agenda: Configurações da agenda → Integrar agenda → ID da agenda. Compartilhe a agenda com o e-mail do Park Flash.
+                No Google Agenda: Configurações da agenda → Integrar agenda → ID da agenda. Compartilhe a agenda com a conta de serviço do Park Flash (o e-mail que termina em .iam.gserviceaccount.com) com permissão para fazer alterações.
               </span>
             </div>
             {editando && (

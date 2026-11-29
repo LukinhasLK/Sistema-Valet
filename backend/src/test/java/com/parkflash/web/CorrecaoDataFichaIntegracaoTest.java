@@ -74,6 +74,8 @@ class CorrecaoDataFichaIntegracaoTest {
         return criar("/api/manobristas", "{\"nome\":\"Manobrista " + UUID.randomUUID() + "\"}", dono);
     }
 
+    private static String br(LocalDate d) { return d.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")); }
+
     @Test
     void corrigeDataComDiariaPagaMantendoPagamentoEValores() throws Exception {
         String dono = login("lucasrodrigues.10@icloud.com");
@@ -104,7 +106,7 @@ class CorrecaoDataFichaIntegracaoTest {
         JsonNode primeiro = json.readTree(historico).get(0);
         assertThat(primeiro.get("acao").asText()).isEqualTo("CORRIGIR_DATA");
         assertThat(primeiro.get("justificativa").asText()).contains("Lançada com a data do dia errado")
-                .contains("De " + errada).contains("para " + certa);
+                .contains("De " + br(errada)).contains("para " + br(certa));
     }
 
     @Test
@@ -180,7 +182,7 @@ class CorrecaoDataFichaIntegracaoTest {
         corte(errada);
         mvc.perform(com(post("/api/fichas/" + ficha + "/correcao-data"), dono).content(corpo(certa, "Data lançada errada")))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.mensagem").value("A nova data é anterior ao início do controle de diárias (" + errada + ")."));
+                .andExpect(jsonPath("$.mensagem").value("A nova data é anterior ao início do controle de diárias (" + br(errada) + ")."));
 
         // ficha antiga (antes do corte) com manobrista sem diária: não pode passar para depois do corte
         corte(errada.plusDays(0));

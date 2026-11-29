@@ -378,7 +378,7 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
             <>
               <Dica texto="Anterior" atalho="K" lado="bottom">
                 <button type="button" className="sheet__nav" aria-label="Anterior" disabled={indiceDetalhe <= 0}
-                  onClick={() => abrirDoItem(navegaveis[indiceDetalhe - 1])}><Icone nome="abrir" tamanho={17} className="agenda-seta-cima" /></button>
+                  onClick={() => abrirDoItem(navegaveis[indiceDetalhe - 1])}><span className="agenda-seta-cima"><Icone nome="abrir" tamanho={17} /></span></button>
               </Dica>
               <Dica texto="Próximo" atalho="J" lado="bottom">
                 <button type="button" className="sheet__nav" aria-label="Próximo" disabled={indiceDetalhe >= navegaveis.length - 1}

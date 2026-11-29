@@ -11,7 +11,7 @@
   font-variant-numeric: tabular-nums;
   &:hover { border-color: #bcc6d1; }
   &:focus-within { border-color: var(--pf-blue); box-shadow: var(--pf-focus); }
-  &[data-mais-um-dia='true'] { grid-template-columns: minmax(0, 1fr) 128px; }
+  &[data-mais-um-dia='true'] { grid-template-columns: minmax(0, 1fr) 150px; }
   &[data-invalido='true'] { border-color: var(--pf-danger); box-shadow: 0 0 0 3px rgba(194, 65, 65, .18); }
   &[data-desabilitado='true'] { background: var(--pf-surface-alt); color: var(--pf-text-muted); cursor: not-allowed; }
 }
@@ -33,12 +33,12 @@
 .pf-sdh__hora {
   position: relative;
   display: flex; align-items: center; gap: 6px;
-  min-width: 0; padding: 0 8px 0 10px;
+  min-width: 0; padding: 0 8px 0 10px; overflow: hidden;
   border-radius: 0 var(--pf-radius-sm) var(--pf-radius-sm) 0;
   color: var(--pf-text-muted);
   &:focus-within { background: var(--pf-blue-softer); }
   input {
-    flex: 1; min-width: 0; width: 100%; height: 100%; padding: 0;
+    flex: 1 1 auto; min-width: 5ch; width: 100%; height: 100%; padding: 0;
     border: 0; outline: 0; background: transparent;
     font: inherit; font-size: 14px; color: var(--pf-text);
     &:disabled { cursor: not-allowed; color: var(--pf-text-muted); }
@@ -79,7 +79,7 @@ pf-seletor {
 @media (prefers-reduced-motion: reduce) { pf-seletor .pf-seletor__painel--hora { animation: none; } }
 
 @media (max-width: 767px) {
-  .pf-sdh__grupo { grid-template-columns: minmax(0, 1fr) 104px; height: 46px; &[data-mais-um-dia='true'] { grid-template-columns: minmax(0, 1fr) 140px; } }
+  .pf-sdh__grupo { grid-template-columns: minmax(0, 1fr) 104px; height: 46px; &[data-mais-um-dia='true'] { grid-template-columns: minmax(0, 1fr) 156px; } }
   .pf-sdh__data input, .pf-sdh__hora input { font-size: 16px; }
   .pf-sdh__data pf-calendario .gatilho { width: 44px; height: 44px; right: 0; }
 }

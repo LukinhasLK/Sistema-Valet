@@ -754,10 +754,14 @@ export default function ListaFichas() {
       )}
 
       {exclusaoBarrada && (
-        <Confirmar titulo="Não foi possível cancelar" rotuloConfirmar="Corrigir data"
-          mensagem={`${exclusaoBarrada.mensagem} Como proprietário, você pode corrigir a data da ficha.`}
-          aoConfirmar={() => { setCorrigindo(exclusaoBarrada.ficha); setExclusaoBarrada(null); }}
-          aoCancelar={() => setExclusaoBarrada(null)} />
+        <pf-confirm><Modal titulo="Não foi possível cancelar" aoFechar={() => setExclusaoBarrada(null)}>
+          <p className="msg">{exclusaoBarrada.mensagem}</p>
+          <div className="acoes">
+            <button type="button" className="pf-btn pf-btn--ghost" onClick={() => setExclusaoBarrada(null)}>Fechar</button>
+            <button type="button" className="pf-btn pf-btn--primary"
+              onClick={() => { setCorrigindo(exclusaoBarrada.ficha); setExclusaoBarrada(null); }}>Corrigir data</button>
+          </div>
+        </Modal></pf-confirm>
       )}
 
       {/* Cancelamento */}
