@@ -18,6 +18,7 @@ import { manobristasServico, useManobristas } from '../../nucleo/estado/manobris
 import { Manobrista } from '../../nucleo/modelos';
 import type { TipoPix } from '../../nucleo/servicos/pagamentos-manobristas';
 import { rotuloPeriodo } from '../../nucleo/servicos/periodo';
+import { mensagemDeErro } from '../../nucleo/servicos/api';
 import { podeAcessar } from '../../nucleo/servicos/permissoes';
 import { PixManobrista } from '../pagamentos-manobristas/PixManobrista';
 import { EstadoVazio } from '../../compartilhado/EstadoVazio';
@@ -55,6 +56,8 @@ export default function Manobristas() {
   const [formAberto, setFormAberto] = useState(false);
   const [editando, setEditando] = useState<Manobrista | null>(null);
   const [paraDesativar, setParaDesativar] = useState<Manobrista | null>(null);
+  const [paraExcluir, setParaExcluir] = useState<Manobrista | null>(null);
+  const [recusada, setRecusada] = useState<{ manobrista: Manobrista; mensagem: string } | null>(null);
   const f = useFormulario(
     { nome: '', telefone: '', cpf: '', tipoPix: 'CPF' as TipoPix, chavePix: '', ativo: true, observacoes: '' },
     (v) => ({ nome: !v.nome, telefone: !telefoneValido(v.telefone), cpf: !cpfValido(v.cpf), observacoes: v.observacoes.length > 500 }),
@@ -101,6 +104,30 @@ export default function Manobristas() {
     }
   }
 
+  async function confirmarExclusao() {
+    const manobrista = paraExcluir;
+    setParaExcluir(null);
+    if (!manobrista) return;
+    try {
+      await manobristasServico.excluir(manobrista.id);
+      avisos.sucesso('Manobrista excluído.');
+    } catch (erro) {
+      setRecusada({ manobrista, mensagem: mensagemDeErro(erro, 'Não foi possível excluir o manobrista.') });
+    }
+  }
+
+  async function desativarRecusada() {
+    const manobrista = recusada?.manobrista;
+    setRecusada(null);
+    if (!manobrista) return;
+    try {
+      await manobristasServico.desativar(manobrista.id);
+      avisos.sucesso('Manobrista desativado.');
+    } catch (erro) {
+      avisos.erro(erro);
+    }
+  }
+
   return (
     <pf-manobristas>
       <div className="pf-page">
@@ -132,6 +159,7 @@ export default function Manobristas() {
                 <div className="card-mano__acoes">
                   <Link className="acao" to={fichasDe(m.id, mes, ano)} aria-label={`Ver fichas de ${m.nome}`}>Ver fichas</Link>
                   {podeGerenciar && <button type="button" className="acao" onClick={() => abrir(m)} aria-label={`Editar ${m.nome}`}>Editar</button>}
+                  {podeGerenciar && <button type="button" className="acao acao--danger" onClick={() => setParaExcluir(m)} aria-label={`Excluir ${m.nome}`}>Excluir</button>}
                 </div>
               </article>
             ))}
@@ -168,6 +196,7 @@ export default function Manobristas() {
                           <>
                             <button type="button" className="acao" onClick={() => abrir(m)}>Editar</button>
                             {m.ativo !== false && <button type="button" className="acao acao--danger" onClick={() => setParaDesativar(m)}>Desativar</button>}
+                            <button type="button" className="acao acao--danger" onClick={() => setParaExcluir(m)}>Excluir</button>
                           </>
                         )}
                       </td>
@@ -240,6 +269,25 @@ export default function Manobristas() {
       {paraDesativar && (
         <Confirmar mensagem={`${paraDesativar.nome} ficará indisponível para novos lançamentos e escalas. O histórico será preservado.`}
           aoConfirmar={confirmarDesativacao} aoCancelar={() => setParaDesativar(null)} />
+      )}
+
+      {paraExcluir && (
+        <Confirmar titulo="Excluir manobrista" mensagem={`Excluir ${paraExcluir.nome} de vez? Isso não pode ser desfeito.`}
+          aoConfirmar={confirmarExclusao} aoCancelar={() => setParaExcluir(null)} />
+      )}
+
+      {recusada && (
+        recusada.manobrista.ativo === false ? (
+          <Modal titulo="Não foi possível excluir" aoFechar={() => setRecusada(null)}>
+            <p>{recusada.mensagem}</p>
+            <div className="modal-form__acoes">
+              <button type="button" className="pf-btn pf-btn--ghost" onClick={() => setRecusada(null)}>Fechar</button>
+            </div>
+          </Modal>
+        ) : (
+          <Confirmar titulo="Não foi possível excluir" rotuloConfirmar="Desativar" mensagem={recusada.mensagem}
+            aoConfirmar={desativarRecusada} aoCancelar={() => setRecusada(null)} />
+        )
       )}
     </pf-manobristas>
   );

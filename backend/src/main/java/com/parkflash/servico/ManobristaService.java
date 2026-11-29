@@ -11,7 +11,14 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.parkflash.erro.ConflitoException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class ManobristaService {
@@ -20,7 +27,20 @@ public class ManobristaService {
 
     private final PixManobristaService pix;
 
-    public ManobristaService(ManobristaRepository manobristas, PixManobristaService pix) {
+    private final JdbcClient jdbc;
+
+    /** Registros de operação ou dinheiro: qualquer um impede a exclusão definitiva (tabela → rótulo no singular e no plural). */
+    private static final Map<String, String[]> VINCULOS = new LinkedHashMap<>();
+    static {
+        VINCULOS.put("ficha_manobrista", new String[] {"ficha", "fichas"});
+        VINCULOS.put("diaria_a_pagar", new String[] {"diária a pagar", "diárias a pagar"});
+        VINCULOS.put("diaria_anulacao", new String[] {"diária anulada", "diárias anuladas"});
+        VINCULOS.put("pagamento_manobrista", new String[] {"pagamento", "pagamentos"});
+        VINCULOS.put("escala_manobrista", new String[] {"escala", "escalas"});
+    }
+
+    public ManobristaService(ManobristaRepository manobristas, PixManobristaService pix, JdbcClient jdbc) {
+        this.jdbc = jdbc;
         this.pix = pix;
         this.manobristas = manobristas;
     }
@@ -59,6 +79,35 @@ public class ManobristaService {
     @Transactional
     public void desativar(Long id) {
         buscar(id).setAtivo(false);
+    }
+
+    /** Exclusão definitiva: só sem nenhum vínculo operacional ou financeiro. A chave Pix cadastrada sai junto (cascata). */
+    @Transactional
+    public void excluir(Long id) {
+        String nome = PagamentoManobristaService.bloquearManobrista(jdbc, id);
+        var existentes = new ArrayList<String>();
+        VINCULOS.forEach((tabela, rotulo) -> {
+            long total = jdbc.sql("SELECT COUNT(*) FROM " + tabela + " WHERE manobrista_id = :id").param("id", id)
+                    .query(Long.class).single();
+            if (total > 0) existentes.add(total + " " + (total == 1 ? rotulo[0] : rotulo[1]));
+        });
+        if (!existentes.isEmpty()) {
+            throw new ConflitoException(nome + " tem " + juntar(existentes)
+                    + ". Para preservar o histórico, desative o manobrista.");
+        }
+        try {
+            jdbc.sql("DELETE FROM manobrista_pix WHERE manobrista_id = :id").param("id", id).update();
+            manobristas.delete(buscar(id));
+            manobristas.flush();
+        } catch (DataIntegrityViolationException e) {
+            throw new ConflitoException("Acabou de entrar um lançamento para " + nome
+                    + ". Atualize a tela: para preservar o histórico, desative o manobrista.");
+        }
+    }
+
+    private static String juntar(List<String> itens) {
+        if (itens.size() == 1) return itens.get(0);
+        return String.join(", ", itens.subList(0, itens.size() - 1)) + " e " + itens.get(itens.size() - 1);
     }
 
     private Manobrista buscar(Long id) {
