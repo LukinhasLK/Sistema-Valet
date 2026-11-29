@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { HumorMascote } from '../onboarding/mascote';
+import type { GestoReacao } from './reacoes';
 import { carregar, remover, salvar } from './storage';
 
 /**
@@ -19,6 +20,8 @@ export interface Fala {
   canais: CanalFala[];
   prioridade: PrioridadeFala;
   humor: HumorMascote;
+  /** Gesto de momento tocado UMA vez quando a fala aparece (catálogo de emoções). Sem gesto: só o do humor. */
+  gesto?: GestoReacao;
   texto: string;
   acao?: { rotulo: string; rota: string };
   /** Período da memória "já falei": mudou a chave, pode falar de novo. */
