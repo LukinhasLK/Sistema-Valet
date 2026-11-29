@@ -51,6 +51,10 @@ export interface ItemPendencia {
 /** Tipos dos alertas que o Dashboard publica (o servidor não os conhece). */
 export const TIPOS_PREJUIZO: readonly string[] = ['fichasNegativas', 'resultadoNegativo'];
 export const TIPO_RATEIO_PAINEL = 'rateioInvalido';
+/** Divisão entre sócios por acertar: o Perdidinho pensa (não há um "lugar" para apontar). */
+export const TIPOS_RATEIO: readonly string[] = ['unidadesSemRateio', TIPO_RATEIO_PAINEL];
+/** Prejuízo para o humor: os alertas do painel e a unidade no negativo (fala 5). Nunca festa com eles à vista. */
+const TIPOS_PREOCUPAM: readonly string[] = [...TIPOS_PREJUIZO, 'unidadeNegativa'];
 
 const plural = (n: number, um: string, varios: string) => (n === 1 ? um : varios);
 
@@ -114,19 +118,71 @@ export interface ResumoPendencias {
   contador: number;
   /** Itens urgentes. */
   urgentes: number;
-  /** Prejuízo à vista (resultado ou fichas com líquido negativo): o Perdidinho fica preocupado. */
+  /** Prejuízo à vista (resultado ou fichas com líquido negativo, unidade no negativo): o Perdidinho fica preocupado. */
   preocupado: boolean;
+  /** Toda a ATENÇÃO é de divisão entre sócios (rateio): pensando, em vez de apontando. */
+  soRateio: boolean;
   rotulo: string;
 }
 
-/** Humor por situação, de cima para baixo: triste, surpreso, pensando (preocupado), apontando, explicando, feliz. */
-export function humorDasPendencias(resumo: Pick<ResumoPendencias, 'nivel' | 'preocupado'>, falhou: boolean): HumorMascote {
-  if (falhou) return 'triste';
-  if (resumo.nivel === 'urgente') return 'surpreso';
+interface OpcoesHumor {
+  /** A busca de pendências falhou por outro motivo (não rede): sem "tudo em dia" que não foi confirmado. */
+  erro?: boolean;
+  /** 00h–05h em São Paulo: com nada pendente, sonolento em vez de feliz. */
+  madrugada?: boolean;
+}
+
+/**
+ * Humor de base por situação, de cima para baixo: triste (sem conexão), apontando (urgente: o `surpreso` é só o
+ * instante da urgência NOVA), pensando (prejuízo), pensando/apontando (atenção: rateio pensa, o resto aponta),
+ * explicando (só avisos), feliz (nada pendente; sonolento de madrugada). Madrugada nunca esconde urgente nem prejuízo.
+ */
+export function humorDasPendencias(
+  resumo: Pick<ResumoPendencias, 'nivel' | 'preocupado'> & Partial<Pick<ResumoPendencias, 'soRateio'>>,
+  semConexao: boolean,
+  { erro = false, madrugada = false }: OpcoesHumor = {},
+): HumorMascote {
+  if (semConexao) return 'triste';
+  if (resumo.nivel === 'urgente') return 'apontando';
   if (resumo.preocupado) return 'pensando';
-  if (resumo.nivel === 'atencao') return 'apontando';
-  if (resumo.nivel === 'info') return 'explicando';
-  return 'feliz';
+  if (resumo.nivel === 'atencao') return resumo.soRateio ? 'pensando' : 'apontando';
+  if (resumo.nivel === 'info' || erro) return 'explicando';
+  return madrugada ? 'sonolento' : 'feliz';
+}
+
+/** Humores de festa: nunca com prejuízo à vista. */
+const FESTA: ReadonlySet<HumorMascote> = new Set(['feliz', 'comemorando', 'orgulhoso']);
+
+export type Ocio = 'sonolento' | 'dormindo' | null;
+
+interface CamadasHumor {
+  /** Reação de momento (aceno de urgência, convite, `reagir`), até 1,5 s. */
+  momento?: HumorMascote | null;
+  /** Humor da fala que está na barra. */
+  fala?: HumorMascote | null;
+  /** Humor das pendências (`humorDasPendencias`). */
+  base: HumorMascote;
+  /** Ociosidade: só vale quando a base é calma (nada pendente). */
+  ocio?: Ocio;
+  /** Prejuízo à vista. */
+  preocupado?: boolean;
+}
+
+/**
+ * O humor do ajudante, um só (nunca duas emoções juntas): reação > fala ativa > pendências > ócio.
+ * O ócio nunca esconde pendência (só substitui feliz/sonolento) e, com prejuízo à vista, festa vira explicação.
+ */
+export function humorDoAjudante({ momento, fala, base, ocio, preocupado = false }: CamadasHumor): HumorMascote {
+  const calmo = base === 'feliz' || base === 'sonolento';
+  const humor = momento ?? fala ?? (ocio && calmo ? ocio : base);
+  return preocupado && FESTA.has(humor) ? 'explicando' : humor;
+}
+
+const HORA_SP = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', hourCycle: 'h23' });
+
+/** Madrugada em São Paulo: de 00h00 até 04h59. */
+export function ehMadrugadaSP(agora: Date | number = new Date()): boolean {
+  return Number(HORA_SP.format(agora)) < 5;
 }
 
 export function resumir(itens: ItemPendencia[]): ResumoPendencias {
@@ -134,13 +190,15 @@ export function resumir(itens: ItemPendencia[]): ResumoPendencias {
   const urgentes = contados.filter((i) => i.nivel === 'URGENTE').length;
   const atencao = contados.filter((i) => i.nivel === 'ATENCAO').length;
   const temInfo = itens.some((i) => i.nivel === 'INFO');
-  const preocupado = contados.some((i) => TIPOS_PREJUIZO.includes(i.tipo));
+  const preocupado = contados.some((i) => TIPOS_PREOCUPAM.includes(i.tipo));
+  const deAtencao = contados.filter((i) => i.nivel === 'ATENCAO');
+  const soRateio = deAtencao.length > 0 && deAtencao.every((i) => TIPOS_RATEIO.includes(i.tipo));
   const nivel: NivelGeral = urgentes ? 'urgente' : atencao ? 'atencao' : temInfo ? 'info' : 'nada';
   const contador = contados.length;
   const rotulo = contador
     ? `Pendências: ${contador}${urgentes ? `, ${urgentes} ${urgentes === 1 ? 'urgente' : 'urgentes'}` : ''}${preocupado ? ', com prejuízo no período' : ''}`
     : temInfo ? 'Pendências: só avisos para saber' : 'Pendências: nenhuma';
-  return { nivel, contador, urgentes, preocupado, rotulo };
+  return { nivel, contador, urgentes, preocupado, soRateio, rotulo };
 }
 
 /* ------------------------------------------------------------------------- */
@@ -357,7 +415,9 @@ export function usePresencaPerdidinho(ativa = true, ref?: RefObject<Element | nu
  * Pendências do usuário logado: servidor (atualizado pelo ciclo de `atualizacao.ts`, ao trocar de rota e ao montar)
  * mais as locais (rascunho e sem conexão). `rotaAtual` re-lê o rascunho e dispara a atualização do servidor.
  */
-export function usePendencias(rotaAtual: string): { itens: ItemPendencia[]; resumo: ResumoPendencias; carregadoEm: number; falhou: boolean } {
+export function usePendencias(rotaAtual: string): {
+  itens: ItemPendencia[]; resumo: ResumoPendencias; carregadoEm: number; falhou: boolean; semConexao: boolean;
+} {
   const usuario = useAuth((s) => s.usuario);
   const usuarioId = usuario?.id ?? null;
   const nivel = usuario?.nivel ?? null;
@@ -398,5 +458,5 @@ export function usePendencias(rotaAtual: string): { itens: ItemPendencia[]; resu
     [servidor, rascunhos, offline, semConexaoAuth, rotaAtual, doPainel],
   );
   const resumo = useMemo(() => resumir(itens), [itens]);
-  return { itens, resumo, carregadoEm, falhou: erroBusca || offline || semConexaoAuth };
+  return { itens, resumo, carregadoEm, falhou: erroBusca || offline || semConexaoAuth, semConexao: offline || semConexaoAuth };
 }
