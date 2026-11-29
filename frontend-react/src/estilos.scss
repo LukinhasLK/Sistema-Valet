@@ -666,3 +666,14 @@ html:has(pf-modal [aria-modal='true']) { overflow: hidden; }
   .sem-conexao__mascote { display: flex; justify-content: center; margin-bottom: 8px; p { max-width: none; margin: 0; } }
   .pf-btn { justify-self: center; }
 }
+
+/* Campos numéricos sem as setinhas do navegador: atrapalham ao digitar (pedido do dono). */
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
