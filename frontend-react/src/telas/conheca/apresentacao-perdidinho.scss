@@ -9,7 +9,7 @@
  * - cena 1: o "140 carros" aparece 260 ms depois da ficha (a conta "sai sozinha": causa → efeito);
  * - cena 3 (momento assinatura): a ficha abre e, 300 ms depois, o componente a fecha; o rasgo e o
  *   carimbo são os da FichaPapel (aqui só posicionamos o carimbo);
- * - autoplay: .apr__linha preenche o ponto ativo em 7 s (orientar), linear; pausada fora do autoplay.
+ * - autoplay: .palco__linha (palco-perdidinho.scss) preenche o ponto ativo no tempo da cena (6,5 s) (orientar), linear; pausada fora do autoplay.
  * Reduzir movimento: troca instantânea, ficha já fechada (sem carimbo animado), sem a linha
  * (o componente mostra "Assistindo · n de 7").
  */
@@ -347,24 +347,6 @@ $apr-coluna: 440px;
 }
 
 /* Controles: linha do autoplay e "Assistindo" ---------------------------------------------------------------- */
-/* Linha que preenche a pílula do ponto ativo durante o autoplay (o componente a monta com key por cena,
-   então recomeça do zero a cada cena). */
-.apr__linha {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 24px;
-  height: 8px;
-  margin: -4px 0 0 -12px;
-  border-radius: 999px;
-  background: var(--pf-blue);
-  transform-origin: left center;
-  pointer-events: none;
-  animation: apr-enche var(--palco-intervalo, 7s) linear both;
-}
-/* Fora do autoplay a linha congela (animation-play-state ligado à pausa). */
-.palco:not([data-tocando]) .apr__linha { animation-play-state: paused; }
-
 /* No celular: "3 de 7" com a barra fina da peça no lugar da barra comum do palco. */
 .apr .palco__progresso::after { content: none; }
 .apr__barra {
@@ -439,13 +421,7 @@ $apr-coluna: 440px;
 @media (prefers-reduced-motion: reduce) {
   .apr__cena { animation: none; }
   .apr .palco__quadro[data-saindo] > * { animation: none; }
-  .apr__linha { display: none; animation: none; }
   .apr__barra { transition: none; }
-}
-
-@keyframes apr-enche {
-  from { transform: scaleX(0); }
-  to { transform: none; }
 }
 
 @keyframes apr-surge {

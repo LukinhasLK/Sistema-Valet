@@ -8,13 +8,16 @@ import { Ficha } from '../../nucleo/modelos';
 import type { HumorMascote } from '../../nucleo/onboarding/mascote';
 import { calcSaldoFinal, calcTotalCarros } from '../../nucleo/servicos/calc';
 import { FichaPapel } from '../fichas/FichaPapel';
+import { usePalcoAutomatico } from './usePalcoAutomatico';
 import './palco-perdidinho.scss';
 import './apresentacao-perdidinho.scss';
 
 /**
  * "O turno pelo Perdidinho": sete cenas com dados fictícios, só no navegador. O visitante só assiste e navega
- * (nenhum campo). Nunca toca sozinha: "Assistir" avança a cada 7 s, pausa em qualquer interação, ao sair da tela
- * e com a aba oculta (WCAG 2.2.2). Estado visual em data-* na raiz (ver apresentacao-perdidinho.scss).
+ * (nenhum campo). Toca sozinha ao entrar na tela (avança a cada 6,5 s e volta ao início), com pausa em hover, foco,
+ * fora da tela e aba oculta; qualquer interação do visitante a para. Sem movimento reduzido ela não toca sozinha.
+ * "Pausar"/"Assistir" sempre visível (WCAG 2.2.2); só a navegação do visitante é anunciada (aria-live).
+ * Lógica de reprodução em usePalcoAutomatico. Estado visual em data-* na raiz (ver apresentacao-perdidinho.scss).
  */
 
 const UNIDADE = 'Unidade Exemplo';
@@ -33,7 +36,7 @@ const CUSTOS = 18500;
 const FIXAS = 6500;
 const RESULTADO = RECEITA - CUSTOS - FIXAS;
 const SOCIOS = [{ nome: 'Sócio A', parte: 60 }, { nome: 'Sócio B', parte: 40 }];
-const INTERVALO_MS = 7000;
+const INTERVALO_MS = 6500;
 const SAIDA_MS = 140;
 const CARIMBO_MS = 300;
 
@@ -80,17 +83,21 @@ export default function ApresentacaoPerdidinho() {
   const [cena, setCena] = useState(1);
   // O quadro acompanha `cena` com 140 ms de atraso: é o tempo da saída da cena anterior.
   const [cenaQuadro, setCenaQuadro] = useState(1);
-  const [tocando, setTocando] = useState(false);
   const [anuncio, setAnuncio] = useState('');
   const [carimbou, setCarimbou] = useState(false);
   const [miraChamada, setMiraChamada] = useState(false);
 
-  const ir = useCallback((n: number) => {
+  // Na reprodução automática (manual = false) nada é anunciado nem recebe foco: só a navegação do visitante.
+  const ir = useCallback((n: number, manual = true) => {
     const alvo = Math.min(TOTAL, Math.max(1, n));
     setCena(alvo);
-    setAnuncio(textoDe(alvo));
+    if (manual) setAnuncio(textoDe(alvo));
   }, []);
-  const pausar = useCallback(() => setTocando(false), []);
+  const { tocando, pausado, iniciar, parar } = usePalcoAutomatico({
+    raiz, reduzirMovimento, atraso: INTERVALO_MS, chave: cena,
+    aoPassar: () => ir(cena >= TOTAL ? 1 : cena + 1, false),
+  });
+  const navegar = (n: number) => { parar(); ir(n); };
 
   useEffect(() => {
     if (cena === cenaQuadro) return;
@@ -113,43 +120,21 @@ export default function ApresentacaoPerdidinho() {
     return () => clearTimeout(espera);
   }, [cenaQuadro, reduzirMovimento]);
 
-  // Reprodução automática: só depois de "Assistir", avança a cada 7 s e para na última cena.
-  useEffect(() => {
-    if (!tocando) return;
-    if (cena >= TOTAL) { setTocando(false); return; }
-    const espera = setTimeout(() => ir(cena + 1), INTERVALO_MS);
-    return () => clearTimeout(espera);
-  }, [tocando, cena, ir]);
-
-  // Pausa quando a seção sai da tela e quando a aba fica oculta.
-  useEffect(() => {
-    const el = raiz.current;
-    let observador: IntersectionObserver | undefined;
-    if (el && 'IntersectionObserver' in window) {
-      observador = new IntersectionObserver(([e]) => { if (!e.isIntersecting) setTocando(false); });
-      observador.observe(el);
-    }
-    const aoMudarAba = () => { if (document.hidden) setTocando(false); };
-    document.addEventListener('visibilitychange', aoMudarAba);
-    return () => { observador?.disconnect(); document.removeEventListener('visibilitychange', aoMudarAba); };
-  }, []);
-
   const alternar = () => {
-    if (tocando) { setTocando(false); return; }
-    if (cena >= TOTAL) ir(1);
-    setTocando(true);
+    if (tocando) { parar(); return; }
+    if (cena >= TOTAL) ir(1, false);
+    iniciar();
   };
-  const repetir = () => { focarTitulo.current = true; setTocando(false); ir(1); };
+  const repetir = () => { focarTitulo.current = true; parar(); ir(1); };
 
   const aoTeclar = (ev: KeyboardEvent<HTMLDivElement>) => {
     const alvo = ev.target as HTMLElement;
-    // Qualquer tecla (menos Tab) pausa, exceto no próprio botão Assistir/Pausar, que alterna.
-    if (ev.key !== 'Tab' && !alvo.closest('.palco__assistir')) pausar();
+    if (alvo.closest('.palco__assistir')) return;
     if (ev.altKey || ev.ctrlKey || ev.metaKey) return;
     const destino = ev.key === 'ArrowRight' ? cena + 1 : ev.key === 'ArrowLeft' ? cena - 1 : ev.key === 'Home' ? 1 : ev.key === 'End' ? TOTAL : 0;
     if (!destino) return;
     ev.preventDefault();
-    ir(destino);
+    navegar(destino);
   };
 
   const dados = CENAS[cena - 1];
@@ -171,7 +156,8 @@ export default function ApresentacaoPerdidinho() {
   return (
     <div ref={raiz} className="palco apr" role="group" aria-label="O turno pelo Perdidinho" tabIndex={0}
       data-apresentacao="" data-ficticio="" data-cena={cena} data-tocando={tocando || undefined}
-      onKeyDown={aoTeclar} onPointerDownCapture={(ev) => { if (!(ev.target as HTMLElement).closest('.palco__assistir')) pausar(); }}>
+      data-pausado={pausado || undefined}
+      onKeyDown={aoTeclar}>
       <div className="palco__cabeca">
         <span className="palco__janela" aria-hidden="true"><span /><span /><span /></span>
         <p className="palco__unidade">Park Flash · {UNIDADE}</p>
@@ -286,14 +272,16 @@ export default function ApresentacaoPerdidinho() {
 
       <div className="palco__controles">
         <button type="button" className="pf-btn pf-btn--ghost pf-btn--sm palco__anterior" aria-disabled={cena === 1 || undefined}
-          onClick={() => { if (cena > 1) ir(cena - 1); }}><Icone nome="voltar" tamanho={16} />Anterior</button>
+          onClick={() => { if (cena > 1) navegar(cena - 1); }}><Icone nome="voltar" tamanho={16} />Anterior</button>
         <ol className="palco__pontos" aria-label="Cenas">
           {CENAS.map((c, i) => (
             <li key={c.titulo}>
               <button type="button" className="palco__ponto" aria-label={`Cena ${i + 1} de ${TOTAL}: ${c.titulo}`}
                 aria-current={i + 1 === cena ? 'step' : undefined} data-estado={i + 1 < cena ? 'feito' : i + 1 === cena ? 'atual' : 'futuro'}
-                onClick={() => ir(i + 1)}>
-                {tocando && !reduzirMovimento && i + 1 === cena && <span key={cena} className="apr__linha" aria-hidden="true" />}
+                onClick={() => navegar(i + 1)}>
+                {tocando && !reduzirMovimento && i + 1 === cena && (
+                  <span key={cena} className="palco__linha" aria-hidden="true" style={{ '--palco-intervalo': `${INTERVALO_MS}ms` } as CSSProperties} />
+                )}
               </button>
             </li>
           ))}
@@ -307,7 +295,7 @@ export default function ApresentacaoPerdidinho() {
           {tocando ? 'Pausar' : 'Assistir'}
         </button>
         <button type="button" className="pf-btn pf-btn--primary pf-btn--sm palco__proximo" aria-disabled={cena === TOTAL || undefined}
-          onClick={() => { if (cena < TOTAL) ir(cena + 1); }}>Próximo<Icone nome="seta" tamanho={16} /></button>
+          onClick={() => { if (cena < TOTAL) navegar(cena + 1); }}>Próximo<Icone nome="seta" tamanho={16} /></button>
       </div>
 
       <span className="pf-sr-only" role="status" aria-live="polite">{anuncio}</span>

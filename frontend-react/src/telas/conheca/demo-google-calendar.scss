@@ -9,7 +9,9 @@
  * - "Salvo", link gerado, "Assinado" e detalhe aberto: aparecem em 180 ms (feedback da ação);
  * - momento assinatura (passo 4): o evento entra na agenda do celular, 12 px → 0 em 320 ms, e um
  *   check discreto confirma (continuidade: é o mesmo evento escolhido no passo 1). Uma vez, sem loop.
- * - cartões e botões: scale(.98) em 120 ms no :active.
+ * - cartões e botões: scale(.98) em 120 ms no :active;
+ * - modo automático: o botão que "está sendo clicado" ganha um anel que pulsa uma vez (800 ms, termina junto
+ *   com a espera, depois a ação acontece); sem cursor falso.
  * Reduzir movimento: sem deslocamento nem escala; só opacity curta, check já no lugar.
  */
 
@@ -157,6 +159,77 @@ $dgc-escala-borda: #1b8a5a;
   animation: dgc-surge 180ms $dgc-curva both;
 }
 
+/* Passo 1: semana do Park Flash (só desktop), ocupa o vazio abaixo dos cartões sem aumentar o palco ------------- */
+/* Cada evento fica na altura do seu horário (12h → 2h), como numa agenda semanal. A vaga do "Próximo" é
+   reservada (.dgc__acoes-vaga), então escolher não encolhe a semana. */
+.dgc__semana {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 8px;
+  width: 100%;
+  min-height: 96px;
+}
+.dgc__semana-titulo { margin: 0; font-size: 13px; font-weight: 600; color: $dgc-suave; }
+.dgc__semana-dias { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+
+.dgc__dia {
+  --dgc-cabeca: 30px;
+  position: relative;
+  min-width: 0;
+  border: 1px solid var(--pf-border);
+  border-radius: 10px;
+  /* Linhas das horas, bem leves (a cada ~3 h da faixa). */
+  background:
+    repeating-linear-gradient(to bottom, transparent 0 calc(25% - 1px), rgba(16, 40, 63, .05) calc(25% - 1px) 25%)
+      0 var(--dgc-cabeca) / 100% calc(100% - var(--dgc-cabeca)) no-repeat,
+    var(--pf-surface, #fff);
+  transition: border-color var(--pf-dur-fast) ease, background-color var(--pf-dur-fast) ease;
+
+  &[data-marcado] {
+    border-color: var(--pf-blue);
+    box-shadow: inset 0 0 0 1px var(--pf-blue);
+  }
+}
+.dgc__dia-nome {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: $dgc-suave;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.dgc__dia-evento {
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  top: calc(var(--dgc-cabeca) + (100% - var(--dgc-cabeca) - 6px) * var(--dgc-inicio));
+  height: calc((100% - var(--dgc-cabeca) - 6px) * var(--dgc-duracao));
+  min-height: 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 6px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--pf-blue-soft);
+  box-shadow: inset 3px 0 0 var(--pf-blue);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--pf-text);
+  overflow-wrap: anywhere;
+  &[data-situacao='provisorio'] {
+    background: var(--pf-surface, #fff);
+    box-shadow: none;
+    border: 1px dashed rgba(24, 106, 157, .55);
+  }
+}
+.dgc__dia-hora { font-weight: 500; color: $dgc-suave; font-variant-numeric: tabular-nums; }
+.dgc__acoes-vaga { flex: none; height: 44px; }
+
 /* Passo 2: link gerado ---------------------------------------------------------------------- */
 .dgc__link {
   display: grid;
@@ -242,7 +315,31 @@ $dgc-escala-borda: #1b8a5a;
 }
 
 /* Passo 4: celular genérico com a agenda do dia (moldura comum em palco-perdidinho.scss) --------------- */
-.dgc__celular { min-height: 320px; padding: 16px 12px 20px; }
+/* Altura fixa: abrir o detalhe (pelo visitante ou pelo modo automático) rola a agenda por dentro do celular,
+   sem crescer o palco nem empurrar a página. No desktop, nota e chamada ficam ao lado e o celular cabe inteiro. */
+.dgc__pronto { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; width: 100%; }
+.dgc__pronto-lado { display: grid; justify-items: start; gap: 16px; }
+.dgc__celular {
+  display: flex;
+  flex-direction: column;
+  height: 320px;
+  padding: 16px 12px 20px;
+}
+.dgc__celular .dgc__agenda {
+  flex: 1 1 auto;
+  min-height: 0;
+  align-content: start;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  /* Espaço para o anel de foco dos itens não ser cortado pela rolagem. */
+  margin: -3px;
+  padding: 3px;
+}
+@media (min-width: 961px) {
+  .dgc__pronto { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 32px; }
+  .dgc__celular { height: 428px; }
+}
 
 .dgc__celular-dia {
   margin: 0 0 10px;
@@ -362,7 +459,30 @@ $dgc-escala-borda: #1b8a5a;
   .dgc[data-passo='4'] .dgc__item-check { animation: dgc-check 220ms $dgc-curva 420ms both; }
 }
 
-/* Pontos no centro do rodapé, fixos: "Recomeçar" aparece à direita sem empurrá-los. */
+/* Modo automático: anel que pulsa uma vez em volta do botão que a demo vai "clicar", e um leve aperto no fim.
+   O atraso vem da raiz (--dgc-pulso-atraso = espera − 800 ms): o pulso termina quando a ação acontece.
+   Só opacity/transform, num ::before (o ::after do item do celular é o chevron). Pausado, congela com o tempo. */
+@media (prefers-reduced-motion: no-preference) {
+  .dgc [data-alvo] {
+    animation: dgc-aperta 220ms $dgc-curva calc(var(--dgc-pulso-atraso, 0ms) + 580ms);
+    &::before {
+      content: '';
+      position: absolute;
+      inset: -4px;
+      border: 2px solid var(--pf-blue);
+      border-radius: 16px;
+      opacity: 0;
+      pointer-events: none;
+      animation: dgc-clique 800ms ease-out var(--dgc-pulso-atraso, 0ms) both;
+    }
+  }
+  .dgc .pf-btn[data-alvo]::before { border-radius: calc(var(--pf-radius-sm) + 4px); }
+  .dgc__item-botao[data-alvo]::before { border-radius: 12px; }
+  .dgc[data-pausado] [data-alvo],
+  .dgc[data-pausado] [data-alvo]::before { animation-play-state: paused; }
+}
+
+/* Pontos no centro do rodapé, fixos: "Recomeçar" e "Pausar" ficam à direita sem empurrá-los. */
 .dgc .palco__controles { position: relative; }
 .dgc .palco__pontos {
   position: absolute;
@@ -371,17 +491,21 @@ $dgc-escala-borda: #1b8a5a;
   transform: translate(-50%, -50%);
 }
 .dgc .palco__progresso { text-align: left; }
+.dgc .palco__assistir { margin-left: auto; }
+.dgc .palco__recomecar + .palco__assistir { margin-left: 0; }
 
 /* Responsivo ------------------------------------------------------------------------------------ */
 @media (max-width: 960px) {
   .dgc__eventos { grid-template-columns: minmax(0, 1fr); }
-  /* Cartões empilhados: o passo 1 com "Próximo" passa a ser o mais alto. */
+  /* Cartões empilhados: o passo 1 com "Próximo" passa a ser o mais alto; a semana sai (não cabe). */
   .dgc .palco__quadro { min-height: 540px; }
+  .dgc__semana,
+  .dgc__acoes-vaga { display: none; }
 }
 
 @media (max-width: 640px) {
-  /* Fala mais longa: 3 linhas em 360–414 px (4 em 320). O quadro não desce quando a fala muda. */
-  .dgc .palco__guia { min-height: 107px; }
+  /* Fala mais longa com o Perdidinho de 56 px: o quadro não desce quando a fala muda. */
+  .dgc .palco__guia { min-height: 148px; }
   .dgc .palco__quadro { min-height: 520px; }
   .dgc__eventos { gap: 10px; }
   .dgc__evento { padding: 12px 14px; }
@@ -394,21 +518,34 @@ $dgc-escala-borda: #1b8a5a;
   .dgc__adicionar.pf-btn { justify-self: stretch; justify-content: center; }
   .dgc__painel { padding: 12px 14px 14px; }
   .dgc__celular { width: 100%; max-width: 300px; }
+  .dgc .palco__controles .pf-btn { padding: 0 12px; }
+  .dgc .palco__assistir.pf-btn { min-width: 0; }
 }
 
 @media (max-width: 359px) {
-  .dgc .palco__guia { min-height: 128px; }
+  .dgc .palco__guia { min-height: 168px; }
 }
 
 /* Reduzir movimento: sem deslocamento nem escala. ------------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {
   .dgc__evento:active { transform: none; }
+  .dgc__dia { transition: none; }
   .dgc__evento-salvo,
   .dgc__link,
   .dgc__acoes,
   .dgc__assinado,
   .dgc__detalhe { animation: dgc-aparece-plano 120ms linear both; }
   .dgc__item-botao::after { transition: none; }
+}
+
+@keyframes dgc-clique {
+  from { opacity: 0; transform: scale(.96); }
+  35% { opacity: .9; transform: none; }
+  to { opacity: 0; transform: scale(1.05); }
+}
+
+@keyframes dgc-aperta {
+  50% { transform: scale(.97); }
 }
 
 @keyframes dgc-aparece {
