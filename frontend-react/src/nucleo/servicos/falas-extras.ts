@@ -24,7 +24,7 @@ export function falaEventoAmanha(pendencias: PendenciaServidor[], pendenciasCarr
   const p = pendencias.find((x) => x.tipo === 'eventoAmanhaSemEscala');
   if (!p || p.quantidade <= 0 || !p.proximoNome || !p.proximaUnidade || !p.proximaHora || p.proximoId === undefined) return null;
   return {
-    id: `eventoAmanha:${p.proximoId}`, numero: 9, canais: ['balao', 'painel'], prioridade: 2, noPainel: true, humor: 'apontando',
+    id: `eventoAmanha:${p.proximoId}`, numero: 9, canais: ['balao', 'painel'], prioridade: 2, noPainel: true, humor: 'pensando', gesto: 'encolher',
     texto: `Amanhã: ${p.proximoNome} em ${p.proximaUnidade}, ${p.proximaHora}. Já combinou a equipe?`,
     acao: { rotulo: 'Ver agenda', rota: p.rota || '/app/escalas' },
     chave: `evento:${p.proximoId}`, validaAte,
@@ -51,7 +51,7 @@ export function falaAniversario(primeira: string | null, hoje: string, validaAte
   const diaCerto = hoje.slice(5) === mesDia || (mesDia === '02-29' && !bissexto(ano) && hoje.slice(5) === '02-28');
   if (!diaCerto) return null;
   return {
-    id: 'aniversario', numero: 15, canais: ['balao', 'painel'], prioridade: 4, noPainel: true, humor: 'comemorando',
+    id: 'aniversario', numero: 15, canais: ['balao', 'painel'], prioridade: 4, noPainel: true, humor: 'feliz', gesto: 'pulinho',
     texto: `Hoje faz ${anos} ${plural(anos, 'ano', 'anos')} de Park Flash.`, chave: `aniversario:${ano}`, validaAte,
   };
 }
@@ -124,7 +124,8 @@ export function falaNovidade(naoVistas: Novidade[], nivel: NivelAcesso, validaAt
   if (!texto) return null;
   const rota = naoVistas[0].rota;
   return {
-    id: 'novidade', numero: 16, canais: ['balao', 'painel'], prioridade: 4, noPainel: false, humor: 'surpreso', texto,
+    // `surpreso` é só para urgência nova: novidade é curiosidade.
+    id: 'novidade', numero: 16, canais: ['balao', 'painel'], prioridade: 4, noPainel: false, humor: 'curioso', gesto: 'pulinho', texto,
     acao: rota && rotaPermitida(nivel, rota) ? { rotulo: 'Ver como funciona', rota } : undefined,
     chave: `novidade:${naoVistas[0].id}`, validaAte,
   };

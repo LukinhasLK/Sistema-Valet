@@ -37,11 +37,17 @@ describe('fala 1: resumo de ontem', () => {
     expect(f.humor).toBe('explicando');
     expect(f.chave).toBe('resumoOntem:2026-11-27');
   });
-  it('omite a segunda frase sem fichas para conferir e usa "pensando" se o líquido é negativo', () => {
+  it('dia ruim (líquido negativo): "Ontem fechou em …", pensando e encolhe; sem fichas para conferir, sem a segunda frase', () => {
     const f = gerarFalas(dados({ fichas: [ficha({ totalLiquido: -20 })] }), 'Gerente', AGORA).find((x) => x.numero === 1)!;
+    expect(f.texto).toMatch(/^Ontem fechou em -?R\$\s?-?20,00\.$/);
     expect(f.texto).not.toMatch(/conferir/);
     expect(f.humor).toBe('pensando');
-    expect(f.acao?.rotulo).toBe('Ver ontem');
+    expect(f.gesto).toBe('encolher');
+    expect(f.acao?.rotulo).toBe('Ver fichas');
+    const bom = gerarFalas(dados({ fichas: [ficha({ totalLiquido: 20 })] }), 'Gerente', AGORA).find((x) => x.numero === 1)!;
+    expect(bom.humor).toBe('explicando');
+    expect(bom.gesto).toBeUndefined(); // a cabeça de lado do "explicando" já é o inclinar
+    expect(bom.acao?.rotulo).toBe('Ver ontem');
   });
   it('não fala sem ficha de ontem nem antes de as pendências chegarem', () => {
     expect(gerarFalas(dados({ fichas: [ficha({ data: '2026-11-20' })] }), 'Gerente', AGORA)).toEqual([]);

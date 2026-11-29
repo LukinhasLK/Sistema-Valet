@@ -57,7 +57,9 @@ export function falaComparacaoMes(fichas: Ficha[], hoje: string, validaAte: numb
   if (Math.abs(dif) < COMPARACAO_DIFERENCA_MINIMA) return null;
   const pct = Math.round(Math.abs(dif) * 100);
   return {
-    id: 'comparacaoMes', numero: 2, canais: ['painel'], prioridade: 3, noPainel: true, humor: dif > 0 ? 'feliz' : 'pensando',
+    // Acima: orgulhoso (espicha); abaixo: preocupado (encolhe).
+    id: 'comparacaoMes', numero: 2, canais: ['painel'], prioridade: 3, noPainel: true,
+    humor: dif > 0 ? 'orgulhoso' : 'pensando', gesto: dif > 0 ? 'espichar' : 'encolher',
     texto: `Até dia ${ate}, ${nomeMes(mes).toLowerCase()} está ${pct}% ${dif > 0 ? 'acima' : 'abaixo'} de ${nomeMes(ant.mes).toLowerCase()}.`,
     acao: { rotulo: 'Ver comparação', rota: '/app/dashboard' },
     chave: `comparacaoMes:${hoje}`, validaAte,
@@ -109,7 +111,8 @@ export function falaMelhorDia(fichas: Ficha[], hoje: string, validaAte: number):
   const r = melhorEPiorDia(fichas, hoje);
   if (!r) return null;
   return {
-    id: 'melhorDia', numero: 3, canais: ['painel'], prioridade: 4, noPainel: true, humor: 'explicando',
+    // A fala começa pelo melhor dia: orgulhoso. (O pior dia, sozinho, seria só explicando.)
+    id: 'melhorDia', numero: 3, canais: ['painel'], prioridade: 4, noPainel: true, humor: 'orgulhoso', gesto: 'espichar',
     texto: `Nas últimas ${SEMANAS_JANELA} semanas, ${r.melhor.dia} foi o melhor dia (${carros(r.melhor.media)}) e ${r.pior.dia} o mais fraco.`,
     acao: { rotulo: 'Ver por dia', rota: '/app/dashboard' },
     chave: `melhorDia:${hoje}`, validaAte,
@@ -137,17 +140,22 @@ export function falaFechamentoMes({ fichas, nivel, lucro }: EntradaFechamento, h
   const abertas = doMes.filter((f) => f.situacao !== 'FECHADA').length;
   if (abertas > 0) {
     return {
-      id: 'fechamentoMes', numero: 4, canais: ['balao', 'painel'], prioridade: 2, noPainel: true, humor: 'pensando',
+      id: 'fechamentoMes', numero: 4, canais: ['balao', 'painel'], prioridade: 2, noPainel: true, humor: 'apontando',
       texto: `${nome} acabou, mas ${abertas} ${plural(abertas, 'ficha segue aberta', 'fichas seguem abertas')}.`,
       acao: { rotulo: 'Ver fichas', rota: `/app/fichas?mes=${ant.mes}&ano=${ant.ano}` },
       chave, validaAte,
     };
   }
   if (nivel !== 'Proprietário' || lucro === null || !Number.isFinite(lucro)) return null;
+  // Lucro: orgulhoso (sem pulo). Prejuízo: preocupado e encolhido, nunca festa. Zero: só explica.
   const positivo = lucro > 0;
+  const tom: Pick<Fala, 'humor' | 'gesto' | 'texto'> = positivo
+    ? { humor: 'orgulhoso', gesto: 'espichar', texto: `${nome} fechou com ${moeda(lucro)} de lucro.` }
+    : lucro < 0
+      ? { humor: 'pensando', gesto: 'encolher', texto: `${nome} fechou em ${moeda(lucro)}. Veja o que pesou.` }
+      : { humor: 'explicando', texto: `${nome} fechou sem lucro nem prejuízo.` };
   return {
-    id: 'fechamentoMes', numero: 4, canais: ['balao', 'painel'], prioridade: 2, noPainel: true, humor: positivo ? 'comemorando' : 'pensando',
-    texto: positivo ? `${nome} fechou: lucro de ${moeda(lucro)}. Pronto para dividir?` : `${nome} fechou com resultado de ${moeda(lucro)}.`,
+    id: 'fechamentoMes', numero: 4, canais: ['balao', 'painel'], prioridade: 2, noPainel: true, ...tom,
     acao: { rotulo: positivo ? 'Dividir lucro' : 'Ver divisão', rota: `/app/divisao-lucro?mes=${ant.mes}&ano=${ant.ano}` },
     chave, validaAte,
   };
@@ -194,7 +202,8 @@ export function falasForaDoPadrao(fichas: Ficha[], validaAte: number): Fala[] {
       const r = fichaForaDoPadrao(f, fichas);
       if (!r) return [];
       return [{
-        id: `fichaForaPadrao:${f.id}`, numero: 7, canais: ['painel'], prioridade: 1, noPainel: true, humor: 'pensando',
+        // Fora do padrão é uma pergunta, não um problema: curioso (a cabeça de lado já é o "inclinar").
+        id: `fichaForaPadrao:${f.id}`, numero: 7, canais: ['painel'], prioridade: 1, noPainel: true, humor: 'curioso',
         texto: textoForaDoPadrao(r),
         acao: { rotulo: 'Ver ficha', rota: `/app/fichas?detalhe=${f.id}` },
         chave: `fichaForaPadrao:${f.id}`, validaAte,
@@ -246,8 +255,10 @@ export const ordinalDeFichas = (marco: number) => `Sua ${marco}ª ficha lançada
 export function falasConquistas({ fichas, usuarioId, nivel, conquistas, ditasEm }: EntradaConquistas, hoje: string, validaAte: number): Fala[] {
   const falas: Fala[] = [];
   const vale = (id: string) => ditasEm[id] === undefined || ditasEm[id] === hoje;
-  const nova = (id: string, texto: string): Fala => ({
-    id, numero: 14, canais: ['balao', 'painel'], prioridade: 4, noPainel: true, humor: 'comemorando', texto, chave: 'sempre', validaAte,
+  // Conquista de verdade comemora (o pulo do humor, uma vez); diárias em dia é resultado bom: orgulhoso.
+  const nova = (id: string, texto: string, festa = true): Fala => ({
+    id, numero: 14, canais: ['balao', 'painel'], prioridade: 4, noPainel: true, texto, chave: 'sempre', validaAte,
+    ...(festa ? { humor: 'comemorando' as const } : { humor: 'orgulhoso' as const, gesto: 'espichar' as const }),
   });
 
   if (usuarioId !== null && usuarioId !== undefined) {
@@ -266,7 +277,7 @@ export function falasConquistas({ fichas, usuarioId, nivel, conquistas, ditasEm 
       falas.push(nova(`conquista:semDevolucao:${sufixo}`, `${nomeMes(ant.mes)} sem nenhuma ficha devolvida.`));
     }
     if (conquistas.diariasMesAnteriorEmDia && vale(`conquista:diariasEmDia:${sufixo}`)) {
-      falas.push(nova(`conquista:diariasEmDia:${sufixo}`, `Diárias de ${nomeMes(ant.mes).toLowerCase()} pagas em dia.`));
+      falas.push(nova(`conquista:diariasEmDia:${sufixo}`, `Diárias de ${nomeMes(ant.mes).toLowerCase()} pagas em dia.`, false));
     }
   }
   return falas;

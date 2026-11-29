@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Icone } from '../Icone';
 import { DURACAO, reduzido } from '../movimento';
 import type { HumorMascote } from '../../nucleo/onboarding/mascote';
+import type { GestoReacao } from '../../nucleo/servicos/reacoes';
 import { PerdidinhoTardio } from './index';
+import { useGestoAoMontar } from './useGestoAoMontar';
 import './balao-companheiro.scss';
 
 /**
@@ -40,6 +42,8 @@ export interface PropsBalaoCompanheiro {
   reduzirMovimento?: boolean;
   /** Faixa: o Perdidinho aparece falando, com este humor, no lugar da lâmpada. */
   humor?: HumorMascote;
+  /** Faixa: gesto de momento da fala, tocado uma vez logo depois de o Perdidinho aparecer. */
+  gesto?: GestoReacao;
 }
 
 type Motivo = Parameters<PropsBalaoCompanheiro['aoFechar']>[0];
@@ -54,7 +58,7 @@ export const FOLGA_MS = 1500;
 export const TAMANHO_MASCOTE_FAIXA = 36;
 
 export function BalaoCompanheiro({
-  variante, texto, acao, aoFechar, duracaoMs = variante === 'barra' ? 10_000 : 8000, reduzirMovimento = false, humor,
+  variante, texto, acao, aoFechar, duracaoMs = variante === 'barra' ? 10_000 : 8000, reduzirMovimento = false, humor, gesto,
 }: PropsBalaoCompanheiro): JSX.Element {
   const raiz = useRef<HTMLElement>(null);
   const [pronto, setPronto] = useState(false);
@@ -64,6 +68,7 @@ export function BalaoCompanheiro({
   const [focoDentro, setFocoDentro] = useState(false);
   const [abaOculta, setAbaOculta] = useState(() => typeof document !== 'undefined' && document.hidden);
   const parado = reduzirMovimento || reduzido();
+  const reacao = useGestoAoMontar(variante === 'faixa' && humor ? gesto : null);
 
   const aoFecharAtual = useRef(aoFechar);
   const pendente = useRef<Motivo | null>(null);
@@ -153,8 +158,9 @@ export function BalaoCompanheiro({
         <div className="balc__cartao">
           {faixa && humor && (
             <span className="balc__mascote" aria-hidden="true">
+              {/* Gestos uma vez, nunca em laço (o pulo do "comemorando" não se repete enquanto a faixa está à vista). */}
               <PerdidinhoTardio decorativo tamanho={TAMANHO_MASCOTE_FAIXA} humor={humor} falando passo={texto} lado="left"
-                reduzirMovimento={parado} />
+                reduzirMovimento={parado} ciclos={false} reacao={reacao} />
             </span>
           )}
           {faixa && !humor && <span className="balc__icone" aria-hidden="true"><Icone nome="dica" tamanho={16} /></span>}

@@ -24,7 +24,8 @@ describe('fala 2: comparação do mês', () => {
     const f = falaComparacaoMes(fichas, '2026-11-07', VALE)!;
     expect(f.texto).toBe('Até dia 6, novembro está 20% acima de outubro.');
     expect(f.canais).toEqual(['painel']);
-    expect(f.humor).toBe('feliz');
+    expect(f.humor).toBe('orgulhoso');
+    expect(f.gesto).toBe('espichar');
     expect(f.texto).not.toMatch(SEM_ESQUISITICES);
   });
   it('abaixo, com humor pensando; diferença menor que 5% não fala', () => {
@@ -32,6 +33,7 @@ describe('fala 2: comparação do mês', () => {
     const f = falaComparacaoMes(abaixo, '2026-11-10', VALE)!;
     expect(f.texto).toBe('Até dia 9, novembro está 40% abaixo de outubro.');
     expect(f.humor).toBe('pensando');
+    expect(f.gesto).toBe('encolher');
     const perto = [ficha({ data: '2026-10-03', totalLiquido: 1000 }), ficha({ data: '2026-11-03', totalLiquido: 1049 })];
     expect(falaComparacaoMes(perto, '2026-11-10', VALE)).toBeNull();
     const limite = [ficha({ data: '2026-10-03', totalLiquido: 1000 }), ficha({ data: '2026-11-03', totalLiquido: 1050 })];
@@ -77,18 +79,24 @@ describe('fala 3: melhor e pior dia', () => {
 
 describe('fala 4: fechamento do mês', () => {
   const fechadas = [ficha({ data: '2026-10-10' }), ficha({ data: '2026-10-11' })];
-  it('lucro positivo: comemora e convida a dividir (só proprietário)', () => {
+  it('lucro positivo: orgulhoso (espicha, sem pulo) e ação de dividir (só proprietário)', () => {
     const f = falaFechamentoMes({ fichas: fechadas, nivel: 'Proprietário', lucro: 12500.5 }, '2026-11-01', VALE)!;
-    expect(f.texto).toMatch(/^Outubro fechou: lucro de R\$\s12\.500,50\. Pronto para dividir\?$/);
-    expect(f.humor).toBe('comemorando');
+    expect(f.texto).toMatch(/^Outubro fechou com R\$\s12\.500,50 de lucro\.$/);
+    expect(f.humor).toBe('orgulhoso');
+    expect(f.gesto).toBe('espichar');
     expect(f.acao?.rotulo).toBe('Dividir lucro');
     expect(f.chave).toBe('fechamentoMes:2026-10');
     expect(falaFechamentoMes({ fichas: fechadas, nivel: 'Proprietário', lucro: 10 }, '2026-11-03', VALE)).not.toBeNull();
     expect(falaFechamentoMes({ fichas: fechadas, nivel: 'Proprietário', lucro: 10 }, '2026-11-04', VALE)).toBeNull();
   });
-  it('lucro não positivo: pensando; sem lucro disponível ou gerente: sem fala', () => {
+  it('prejuízo: pensando e encolhe, nunca festa; zero só explica; sem lucro disponível ou gerente: sem fala', () => {
     const f = falaFechamentoMes({ fichas: fechadas, nivel: 'Proprietário', lucro: -300 }, '2026-11-02', VALE)!;
+    expect(f.texto).toMatch(/^Outubro fechou em -?R\$\s?-?300,00\. Veja o que pesou\.$/);
     expect(f.humor).toBe('pensando');
+    expect(f.gesto).toBe('encolher');
+    expect(['feliz', 'comemorando', 'orgulhoso']).not.toContain(f.humor);
+    const zero = falaFechamentoMes({ fichas: fechadas, nivel: 'Proprietário', lucro: 0 }, '2026-11-02', VALE)!;
+    expect(zero).toMatchObject({ humor: 'explicando', texto: 'Outubro fechou sem lucro nem prejuízo.' });
     expect(f.acao?.rotulo).toBe('Ver divisão');
     expect(falaFechamentoMes({ fichas: fechadas, nivel: 'Proprietário', lucro: null }, '2026-11-02', VALE)).toBeNull();
     expect(falaFechamentoMes({ fichas: fechadas, nivel: 'Gerente', lucro: 500 }, '2026-11-02', VALE)).toBeNull();

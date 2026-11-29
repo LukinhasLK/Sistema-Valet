@@ -85,13 +85,17 @@ function falaResumoOntem(d: DadosFalas, hoje: string, validaAte: number): Fala |
   const liquido = arred(deOntem.reduce((s, f) => s + f.totalLiquido, 0));
   const aConferir = d.pendencias.find((p) => p.tipo === 'prontas')?.quantidade ?? 0;
   const conferir = aConferir > 0 ? ` ${aConferir} ${plural(aConferir, 'ficha para conferir', 'fichas para conferir')}.` : '';
+  // Dia ruim (líquido negativo): preocupado e encolhido, nunca festa. Dia bom: explica, com a cabeça de lado.
+  const ruim = liquido < 0;
   return {
     id: 'resumoOntem', numero: 1, canais: ['balao', 'painel'], prioridade: 3, noPainel: true,
-    humor: liquido < 0 ? 'pensando' : 'explicando',
-    texto: `Ontem: ${carros} ${plural(carros, 'carro', 'carros')}, ${moeda(liquido)} líquido das fichas.${conferir}`,
+    humor: ruim ? 'pensando' : 'explicando', gesto: ruim ? 'encolher' : undefined,
+    texto: ruim
+      ? `Ontem fechou em ${moeda(liquido)}.${conferir}`
+      : `Ontem: ${carros} ${plural(carros, 'carro', 'carros')}, ${moeda(liquido)} líquido das fichas.${conferir}`,
     acao: aConferir > 0
       ? { rotulo: 'Conferir', rota: '/app/fichas?situacao=PRONTA&mes=0' }
-      : { rotulo: 'Ver ontem', rota: `/app/fichas?mes=${Number(ontem.slice(5, 7))}&ano=${ontem.slice(0, 4)}&busca=${ontem}` },
+      : { rotulo: ruim ? 'Ver fichas' : 'Ver ontem', rota: `/app/fichas?mes=${Number(ontem.slice(5, 7))}&ano=${ontem.slice(0, 4)}&busca=${ontem}` },
     chave: `resumoOntem:${ontem}`, validaAte,
   };
 }
@@ -135,7 +139,7 @@ function falasUnidadeNegativa(d: DadosFalas, hoje: string, validaAte: number): F
       const ano = hoje.slice(0, 4);
       return [{
         id: `unidadeNegativa:${s.unidadeId}`, numero: 5, canais: ['balao', 'painel'], prioridade: 1, noPainel: false,
-        humor: 'pensando', quantidade: s.dias,
+        humor: 'pensando', gesto: 'encolher', quantidade: s.dias,
         texto: `${unidade.nome} fechou no negativo ${s.dias} dias seguidos.`,
         acao: { rotulo: `Ver ${unidade.nome}`, rota: `/app/fichas?unidadeId=${s.unidadeId}&mes=0&ano=${ano}` },
         chave: `${s.inicio}:${faixa}`, validaAte,
@@ -212,7 +216,19 @@ export function gerarFalas(dados: DadosFalas, nivel: NivelAcesso | null | undefi
     fichas: dados.fichas, usuarioId: dados.usuarioId, nivel, conquistas: dados.servidor?.conquistas, ditasEm: dados.conquistasDitasEm ?? {},
   }, dia, validaAte));
   falas.push(...falasRascunho(dados, dia, validaAte));
-  return falas.sort((a, b) => a.prioridade - b.prioridade || a.numero - b.numero);
+  falas.sort((a, b) => a.prioridade - b.prioridade || a.numero - b.numero);
+  return limitarComemoracao(falas, dados.conquistasDitasEm ?? {}, dia);
+}
+
+/**
+ * `comemorando` no máximo uma vez por dia: fica com a conquista que já foi dita hoje (se houver) ou com a primeira;
+ * as outras do mesmo dia comemoram de leve (`feliz`, sem o pulo). Puro: não muda as falas recebidas.
+ */
+export function limitarComemoracao(falas: Fala[], ditasEm: Record<string, string>, hoje: string): Fala[] {
+  const festas = falas.filter((f) => f.humor === 'comemorando');
+  if (festas.length <= 1) return falas;
+  const fica = festas.find((f) => ditasEm[f.id] === hoje) ?? festas[0];
+  return falas.map((f) => (f.humor === 'comemorando' && f !== fica ? { ...f, humor: 'feliz' } : f));
 }
 
 /** Fala 5 vira item ATENÇÃO do painel enquanto a sequência durar. */
