@@ -113,7 +113,7 @@ try {
   ok('Esc fecha a lista sem fechar o formulário', !(await p.$('[role=listbox][aria-label="Hora de fim"]')) && !!(await p.$('pf-modal input[name="fim"]')));
   const unidadeNome = await p.$eval('pf-modal select[name="unidade"] option:not([disabled]):not([value=""])', (o) => o.textContent.trim());
   if (!(await p.$eval('pf-modal select[name="unidade"]', (x) => x.value))) {
-    await p.click('pf-modal label:has(select[name="unidade"]) button[aria-haspopup=listbox]'); await esp(250);
+    await p.click('pf-modal .pf-field:has(select[name="unidade"]) button[aria-haspopup=listbox]'); await esp(250);
     await p.evaluate((o) => [...document.querySelectorAll('[role=option]')].find((x) => x.textContent.trim() === o)?.click(), unidadeNome); await esp(300);
   }
   await p.type('pf-modal input[name="responsavel"]', 'Teste Noturno');
@@ -489,12 +489,17 @@ try {
   await oper.type('#fichaInicio', '1000'); await oper.type('#fichaFim', '1010');
   await oper.click('#dinheiro'); await oper.type('#dinheiro', '0'); await oper.keyboard.press('Tab'); await esp(500);
   const aviso10 = await oper.$eval('.resumo__fala pf-perdidinho-diz', (e) => e.textContent).catch(() => null);
-  ok('Operador: aviso inline sobre recebimentos zerados, acima de "Lançar Ficha"', !!aviso10 && aviso10.includes('Nenhum recebimento lançado para 10 carros'), String(aviso10));
+  ok('Operador: aviso inline sobre recebimentos zerados, junto de "Lançar Ficha"', !!aviso10 && aviso10.includes('Nenhum recebimento lançado para 10 carros'), String(aviso10));
   const posicao = await oper.evaluate(() => {
     const fala = document.querySelector('.resumo__fala'); const botao = [...document.querySelectorAll('.resumo__card button')].find((b) => b.textContent.includes('Lançar'));
-    return !!fala && !!botao && !!(fala.compareDocumentPosition(botao) & Node.DOCUMENT_POSITION_FOLLOWING);
+    return !!fala && !!botao && !!(fala.compareDocumentPosition(botao) & Node.DOCUMENT_POSITION_PRECEDING);
   });
-  ok('O aviso vem antes do botão Lançar e não bloqueia', posicao);
+  ok('O aviso vem depois do botão Lançar (o botão não sai do lugar)', posicao);
+  const semUnidade = await oper.evaluate(() => ({
+    texto: document.body.innerText.includes('Você ainda não tem unidade liberada'),
+    travado: !![...document.querySelectorAll('.resumo__card button')].find((b) => b.textContent.includes('Lançar'))?.disabled,
+  }));
+  ok('Operador sem unidade liberada: recado claro e Lançar travado', semUnidade.texto && semUnidade.travado, JSON.stringify(semUnidade));
   ok('Sem erros de JavaScript (falas, operador)', oper.erros.length === 0, oper.erros.join(' | '));
 
   // Corrigir data (só proprietário). Na demonstração o controle de diárias começa hoje: o servidor só aceita
