@@ -651,7 +651,7 @@ export default function ListaFichas() {
       {detalhe && calculos && (
         <Modal variante="lateral" titulo={`Ficha de ${dataBr(detalhe.data)}`}
           subtitulo={<>{nomeUnidade(unidades, detalhe.unidadeId)} · Turno {detalhe.turno === 'dia' ? 'dia' : 'noite'}</>}
-          aoFechar={() => abrirDetalhe(null)} rodape={acoesDetalhe}
+          aoFechar={() => abrirDetalhe(null)} rodape={acoesDetalhe} sujo={!alterando && !!justificativa.trim()}
           cabecalho={!isMobile && indiceDetalhe >= 0 && (
             <>
               <Dica texto="Ficha anterior" atalho="K" lado="bottom">

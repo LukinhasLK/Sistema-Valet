@@ -77,6 +77,7 @@ export function CorrigirDataDialogo({ ficha, aoFechar, aoCorrigir }: Props) {
   return (
     <pf-corrigir-data>
       <Modal titulo="Corrigir data" subtitulo="O motivo fica registrado no histórico da ficha." aoFechar={aoFechar}
+        sujo={!enviando && (!!motivo.trim() || data !== ficha.data || turno !== ficha.turno)}
         rodape={(
           <div className="corrigir__acoes">
             <button type="button" className="pf-btn pf-btn--ghost" onClick={aoFechar} disabled={enviando}>Cancelar</button>
