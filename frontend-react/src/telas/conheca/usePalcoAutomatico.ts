@@ -65,13 +65,13 @@ export function usePalcoAutomatico({ raiz, atraso, chave, aoPassar }: Opcoes) {
 }
 
 /** Piso de tempo por cena: menos que isso não dá para ler nem olhar a miniatura. */
-export const LEITURA_MINIMA_MS = 4000;
+export const LEITURA_MINIMA_MS = 2800;
 
 /**
- * Tempo (ms) para ler um texto com calma: 1,2 s para achar o texto e olhar a cena, mais ~230 palavras por minuto
- * (260 ms por palavra), com piso de 4 s.
+ * Tempo (ms) para ler um texto num ritmo ágil: 0,6 s para achar o texto e olhar a cena, mais ~350 palavras por minuto
+ * (170 ms por palavra), com piso de 2,8 s.
  */
 export function tempoDeLeitura(texto: string): number {
   const palavras = texto.trim().split(/\s+/).filter(Boolean).length;
-  return Math.max(LEITURA_MINIMA_MS, 1200 + palavras * 260);
+  return Math.max(LEITURA_MINIMA_MS, 600 + palavras * 170);
 }

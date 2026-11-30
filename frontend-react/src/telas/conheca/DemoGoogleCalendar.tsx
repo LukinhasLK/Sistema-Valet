@@ -140,8 +140,8 @@ function guiaDe(q: Quadro): { estado: string; humor: HumorMascote; texto: string
 }
 
 /** Quadro em que só a ação muda (a fala é a mesma do anterior): o tempo de ver o "clique" acontecer. */
-const ACAO_MS = 2000;
-/** Duração de cada quadro (ms): fala nova = tempo de ler (piso de 4 s); senão, o tempo da ação. Mais o texto extra. */
+const ACAO_MS = 1200;
+/** Duração de cada quadro (ms): fala nova = tempo de ler (piso de 2,8 s); senão, o tempo da ação. Mais o texto extra. */
 const TEMPOS = QUADROS.map((q, i) => {
   const fala = guiaDe(q).texto;
   const nova = i === 0 || guiaDe(QUADROS[i - 1]).texto !== fala;

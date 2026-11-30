@@ -90,6 +90,6 @@ describe('tempoDeLeitura', () => {
     const curto = tempoDeLeitura('uma frase com seis palavras aqui');
     const longo = tempoDeLeitura(Array.from({ length: 30 }, () => 'palavra').join(' '));
     expect(curto).toBe(LEITURA_MINIMA_MS);
-    expect(longo).toBe(1200 + 30 * 260);
+    expect(longo).toBe(600 + 30 * 170);
   });
 });

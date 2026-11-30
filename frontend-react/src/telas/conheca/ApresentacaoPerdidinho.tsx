@@ -15,7 +15,7 @@ import './apresentacao-perdidinho.scss';
 /**
  * "O turno pelo Perdidinho": sete cenas com dados fictícios, só no navegador. Rola sozinha como um vídeo, em loop,
  * sem nada para o visitante conduzir nem controle algum (pedido do dono); só a chamada para os planos, fixa no
- * rodapé. Cada cena dura o tempo de ler a fala (tempoDeLeitura, piso de 4 s). Congela fora da tela e com a aba
+ * rodapé. Cada cena dura o tempo de ler a fala (tempoDeLeitura, piso de 2,8 s). Congela fora da tela e com a aba
  * oculta (usePalcoAutomatico). Movimento reduzido: também rola, com troca instantânea e o Perdidinho parado.
  *
  * Leitores de tela: o palco animado (guia e quadro) é aria-hidden e nada é anunciado nas trocas; o roteiro completo,
@@ -41,7 +41,7 @@ const SOCIOS = [{ nome: 'Sócio A', parte: 60 }, { nome: 'Sócio B', parte: 40 }
 const SAIDA_MS = 140;
 const CARIMBO_MS = 300;
 /** Cenas com tabela ou lista (resumo, ficha, diárias, relatório): tempo a mais para percorrer as linhas. */
-const OLHAR_TABELA_MS = 1500;
+const OLHAR_TABELA_MS = 600;
 
 interface Cena {
   titulo: string; humor: HumorMascote; fala: string;
@@ -64,7 +64,7 @@ const CENAS: Cena[] = [
     fala: 'No fim do mês, o resultado vira relatório em PDF ou Excel e é dividido entre os sócios pela participação.' },
   { titulo: 'Eu aviso o que falta', humor: 'pensando', descricao: 'Painel de atenção com 2 fichas para conferir e 1 diária a pagar.',
     fala: 'Ficou ficha sem conferir ou diária sem pagar? Eu aviso no sistema, e no celular se as notificações estiverem ativadas.' },
-  { titulo: 'Fim', humor: 'comemorando', extraMs: 2500,
+  { titulo: 'Fim', humor: 'comemorando', extraMs: 1200,
     descricao: 'Resumo do turno: lance o turno, confira, feche o caixa, pague a equipe, veja o resultado e receba os avisos.',
     fala: 'Esse é o turno inteiro, do ticket ao pagamento. Bora ver no seu estacionamento?' },
 ];
