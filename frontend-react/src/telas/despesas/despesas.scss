@@ -1,6 +1,21 @@
 /* Gerado de src/app/features/despesas/despesas.component.scss — escopado em <pf-despesas>. */
 pf-despesas {
-.barra {
+/* Fica alinhada à esquerda com o título e os filtros (sem recuo próprio). */
+.so-canceladas {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--pf-text);
+  cursor: pointer;
+
+  input { width: 18px; height: 18px; margin: 0; accent-color: var(--pf-blue); }
+}
+
+.resumo-barra {
   display: flex;
   align-items: center;
   justify-content: space-between;

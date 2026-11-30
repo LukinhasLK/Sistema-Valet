@@ -66,32 +66,44 @@ export default function Despesas() {
   const [detalhe, setDetalhe] = useState<Despesa | null>(null);
   const detalheAtual = useRef<Despesa | null>(null);
   detalheAtual.current = detalhe;
+  /** Trava contra dois toques: o estado mostra "Salvando…" e o ref barra o reenvio antes do novo render. */
+  const [salvando, setSalvando] = useState(false);
+  const salvandoRef = useRef(false);
+  const cancelandoRef = useRef(false);
 
   const f = useFormulario<FormDespesa>(
     { data: hojeIso(), unidadeId: null, categoria: 'Outros', descricao: '', valor: null },
     (v) => ({ data: !v.data, unidadeId: v.unidadeId === null, descricao: !v.descricao, valor: v.valor === null || v.valor < 0.01 }),
   );
+  const [valoresIniciais, setValoresIniciais] = useState<FormDespesa>(f.valores);
+  /** Algo foi digitado desde que o formulário abriu (para perguntar antes de descartar). */
+  const formularioSujo = formAberto && JSON.stringify(f.valores) !== JSON.stringify(valoresIniciais);
 
   const classe = (c: CategoriaDespesa) => `pf-badge ${CLASSE_CATEGORIA[c]}`;
 
   function abrirForm(despesa?: Despesa) {
     setEmEdicao(despesa ?? null);
     const lancaveis = unidades.filter((u) => u.ativa !== false || u.id === despesa?.unidadeId);
-    f.resetar(despesa
+    const valores: FormDespesa = despesa
       ? { data: despesa.data, unidadeId: despesa.unidadeId, categoria: despesa.categoria, descricao: despesa.descricao, valor: despesa.valor }
-      : { data: hojeIso(), unidadeId: lancaveis.some((u) => u.id === unidadeId) ? unidadeId : null, categoria: 'Outros', descricao: '', valor: null });
+      : { data: hojeIso(), unidadeId: lancaveis.some((u) => u.id === unidadeId) ? unidadeId : null, categoria: 'Outros', descricao: '', valor: null };
+    f.resetar(valores);
+    setValoresIniciais(valores);
     setDetalhe(null);
     setFormAberto(true);
   }
 
   async function salvar(evento: FormEvent) {
     evento.preventDefault();
+    if (salvandoRef.current) return;
     if (!f.valido) {
       f.tocarTodos();
       return;
     }
     const v = f.valores;
     const dados = { data: v.data, categoria: v.categoria, descricao: v.descricao, unidadeId: v.unidadeId!, valor: Number(v.valor) };
+    salvandoRef.current = true;
+    setSalvando(true);
     try {
       if (emEdicao) await despesasServico.atualizar({ ...dados, id: emEdicao.id });
       else await despesasServico.adicionar(dados);
@@ -100,8 +112,13 @@ export default function Despesas() {
     } catch (erro) {
       avisos.erro(erro);
       reagir('erroAoSalvar');
+    } finally {
+      salvandoRef.current = false;
+      setSalvando(false);
     }
   }
+
+  const fecharFormulario = () => { if (!salvandoRef.current) setFormAberto(false); };
 
   function abrirDetalhe(despesa: Despesa | null) {
     setDetalhe(despesa);
@@ -129,7 +146,8 @@ export default function Despesas() {
 
   async function confirmarCancelamento() {
     const motivo = motivoCancelamento.trim();
-    if (!paraCancelar || !motivo || cancelando) return;
+    if (!paraCancelar || !motivo || cancelandoRef.current) return;
+    cancelandoRef.current = true;
     setCancelando(true);
     try {
       await despesasServico.cancelar(paraCancelar.id, motivo);
@@ -139,6 +157,7 @@ export default function Despesas() {
       avisos.erro(erro);
       reagir('erroAoSalvar');
     } finally {
+      cancelandoRef.current = false;
       setCancelando(false);
     }
   }
@@ -159,18 +178,32 @@ export default function Despesas() {
             opcoes={[{ valor: TODAS_CATEGORIAS, rotulo: 'Todas' }, ...CATEGORIAS_DESPESA.map((c) => ({ valor: c, rotulo: c }))]} aoMudar={setCategoria} />
         </BarraFiltros>
 
-        <label className="pf-label">
-          <input type="checkbox" checked={verCanceladas} onChange={(e) => setVerCanceladas(e.target.checked)} /> Mostrar canceladas
+        {/* A opção troca a lista: com ela marcada aparecem só as canceladas (não "também"). */}
+        <label className="so-canceladas">
+          <input type="checkbox" checked={verCanceladas} onChange={(e) => setVerCanceladas(e.target.checked)} /> Ver só as canceladas
         </label>
 
-        {/* Barra de resumo */}
-        <div className="pf-card barra">
-          <span className="barra__qtd">{despesas.length} {despesas.length === 1 ? 'despesa' : 'despesas'}</span>
-          <span className="barra__total">{verCanceladas ? 'Valor dos registros cancelados:' : 'Total:'} <strong>{moeda(total)}</strong></span>
+        {/* Barra de resumo (classe própria: ".barra" é a da BarraFiltros e deslocava os filtros). */}
+        <div className="pf-card resumo-barra">
+          <span className="resumo-barra__qtd">
+            {despesas.length} {verCanceladas ? (despesas.length === 1 ? 'despesa cancelada' : 'despesas canceladas') : (despesas.length === 1 ? 'despesa' : 'despesas')}
+          </span>
+          <span className="resumo-barra__total">{verCanceladas ? 'Valor dos registros cancelados:' : 'Total:'} <strong>{moeda(total)}</strong></span>
         </div>
 
         {despesas.length === 0 ? (
-          <EstadoVazio ilustracao="busca" titulo="Nenhuma despesa neste período" texto="Ajuste os filtros ou registre uma nova despesa." />
+          verCanceladas ? (
+            <EstadoVazio ilustracao="busca" titulo="Nenhuma despesa cancelada neste período" texto="As despesas canceladas aparecem aqui, com o histórico preservado.">
+              <button type="button" className="pf-btn pf-btn--ghost" onClick={() => setVerCanceladas(false)}>Ver despesas ativas</button>
+            </EstadoVazio>
+          ) : (
+            <EstadoVazio ilustracao="busca" titulo="Nenhuma despesa neste período" texto="Ajuste os filtros ou registre uma nova despesa.">
+              <button type="button" className="pf-btn pf-btn--primary" onClick={() => abrirForm()}>
+                <Icone nome="plus" tamanho={17} />
+                Nova despesa
+              </button>
+            </EstadoVazio>
+          )
         ) : isMobile ? (
           <div className="cards">
             {paginacao.visiveis.map((d) => (
@@ -218,9 +251,10 @@ export default function Despesas() {
         <Paginacao pagina={paginacao.pagina} paginas={paginacao.paginas} aoSelecionar={paginacao.setPagina} />
       </div>
 
+      {/* TODO integrar: <Modal sujo={formularioSujo}> */}
       {formAberto && (
-        <Modal titulo={emEdicao ? 'Editar despesa' : 'Nova despesa'} aoFechar={() => setFormAberto(false)}>
-          <form className="modal-form" onSubmit={salvar} noValidate>
+        <Modal titulo={emEdicao ? 'Editar despesa' : 'Nova despesa'} aoFechar={fecharFormulario}>
+          <form className="modal-form" onSubmit={salvar} noValidate data-sujo={formularioSujo || undefined}>
             <div className="modal-form__par">
               <div className="pf-field">
                 <label className="pf-label" htmlFor="d-data">Data</label>
@@ -253,8 +287,10 @@ export default function Despesas() {
               {f.invalido('valor') && <span className="pf-error">Informe um valor maior que zero.</span>}
             </div>
             <div className="modal-form__acoes">
-              <button type="button" className="pf-btn pf-btn--ghost" onClick={() => setFormAberto(false)}>Cancelar</button>
-              <button type="submit" className="pf-btn pf-btn--primary">{emEdicao ? 'Salvar alterações' : 'Salvar despesa'}</button>
+              <button type="button" className="pf-btn pf-btn--ghost" disabled={salvando} onClick={fecharFormulario}>Cancelar</button>
+              <button type="submit" className="pf-btn pf-btn--primary" disabled={salvando} aria-busy={salvando || undefined}>
+                {salvando ? 'Salvando…' : emEdicao ? 'Salvar alterações' : 'Salvar despesa'}
+              </button>
             </div>
           </form>
         </Modal>
