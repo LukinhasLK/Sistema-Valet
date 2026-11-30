@@ -26,10 +26,9 @@ $apr-coluna: 440px;
   /* O quadro não troca de nó; quem entra e sai é a cena (.apr__cena, com key). */
   .palco__quadro {
     animation: none;
-    /* Janela de proporção fixa; se uma cena precisar de mais, cresce (nunca corta). */
-    aspect-ratio: 16 / 9;
-    /* Piso: a cena mais alta (resumo da conferência) cabe mesmo nas colunas mais estreitas do desktop. */
-    min-height: 480px;
+    /* Altura da cena mais alta (resumo da conferência e ficha), medida no Chrome na coluna mais estreita de cada
+       faixa: todas as cenas têm a mesma altura e a reserva da página (conheca.scss) é igual ao palco. */
+    min-height: 408px;
   }
 }
 
@@ -160,21 +159,21 @@ $apr-coluna: 440px;
 
 .apr__botoes { display: flex; flex-wrap: wrap; gap: 10px; }
 
-/* Botões só desenhados (span): mesmas medidas do .pf-btn, sem cursor de clique. */
+/* Botões de mentira da miniatura (span): menores e em tom apagado, para não parecerem a chamada real do rodapé. */
 .apr__botao {
   display: inline-flex;
   align-items: center;
-  height: 40px;
-  padding: 0 16px;
+  height: 32px;
+  padding: 0 12px;
   border: 1px solid var(--pf-border-strong);
-  border-radius: 8px;
+  border-radius: 7px;
   background: var(--pf-surface, #fff);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--pf-text);
   white-space: nowrap;
 
-  &--principal { border-color: var(--pf-blue); background: var(--pf-blue); color: #fff; }
+  &--principal { border-color: rgba(24, 106, 157, .35); background: var(--pf-blue-soft); color: var(--pf-blue-press); }
 }
 
 /* Cena 3: a ficha de papel (estilo próprio; aqui só tamanho e o lugar do carimbo) --------------------- */
@@ -352,22 +351,42 @@ $apr-coluna: 440px;
 /* Responsivo ------------------------------------------------------------------------------------------------ */
 @media (max-width: 960px) {
   .apr { --palco-coluna-guia: minmax(208px, 240px); }
-  /* Coluna estreita: a proporção fixa deixaria a cena mais alta apertada; vale a altura reservada. */
-  .apr .palco__quadro { aspect-ratio: auto; min-height: 500px; }
+  .apr .palco__quadro { min-height: 400px; }
   .apr__lista-final { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 640px) {
-  /* Quadro em largura total com a altura da cena mais alta (medida em 320–414 px): nada pula. */
-  .apr .palco__quadro { min-height: 452px; }
-  /* Altura da fala mais longa (4 linhas em 360–414 px): o quadro não desce quando a fala muda. */
+  /* Quadro em largura total com a altura da cena mais alta (medida em 360 px): nada pula. */
+  .apr .palco__quadro { gap: 12px; min-height: 410px; }
+  /* Altura da fala mais longa (medida em 360 px): o quadro não desce quando a fala muda. */
   .apr .palco__guia { min-height: 148px; }
-  .apr__tela { justify-content: flex-start; }
+  .apr__cena { gap: 12px; }
+  .apr__tela { justify-content: flex-start; gap: 12px; }
+  /* Tabelas mais justas no celular: a cena mais alta (resumo) define a altura do palco. */
+  .apr__resumo > div,
+  .apr__relatorio > div { padding-block: 6px; }
 
-  .apr__tela pf-ficha-papel .papel__carimbo { left: 26%; bottom: 86px; padding: 3px 10px; font-size: 15px; }
+  /* Carimbo no pé da ficha, num espaço próprio abaixo do líquido: no celular o vão entre rótulos e valores
+     é estreito demais e ele cobria a linha "Carros". */
+  .apr__tela pf-ficha-papel {
+    .papel__corpo { padding-bottom: 46px; }
+    .papel__carimbo { left: calc(50% - 48px); bottom: 10px; padding: 2px 9px; font-size: 14px; }
+  }
+}
+
+@media (max-width: 400px) {
+  /* Cabeçalho da ficha mais justo: "Ficha de caixa" numa linha e o local/data em até duas. */
+  .apr__tela pf-ficha-papel {
+    .papel__corpo { padding-inline: 14px; }
+    .papel__topo { gap: 8px; }
+    .papel__tipo { font-size: 15px; }
+    .papel__onde { font-size: 11.5px; }
+    .papel__serie { font-size: 14px; letter-spacing: .03em; }
+  }
 }
 
 @media (max-width: 359px) {
+  .apr .palco__quadro { min-height: 410px; }
   .apr .palco__guia { min-height: 168px; }
 }
 
