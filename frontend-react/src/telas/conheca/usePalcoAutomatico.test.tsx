@@ -6,13 +6,12 @@ import { LEITURA_MINIMA_MS, tempoDeLeitura, usePalcoAutomatico } from './usePalc
 function Peca() {
   const raiz = useRef<HTMLDivElement>(null);
   const [n, setN] = useState(0);
-  const { tocando, pausado, alternar } = usePalcoAutomatico({
+  const { congelado } = usePalcoAutomatico({
     raiz, atraso: 1000, chave: n, aoPassar: () => setN((x) => (x >= 2 ? 0 : x + 1)),
   });
   return (
-    <div ref={raiz} data-testid="palco" data-n={n} data-pausado={pausado} data-tocando={tocando}>
+    <div ref={raiz} data-testid="palco" data-n={n} data-congelado={congelado}>
       <p tabIndex={-1}>texto</p>
-      <button type="button" onClick={alternar}>Alternar</button>
     </div>
   );
 }
@@ -35,7 +34,7 @@ describe('usePalcoAutomatico', () => {
     andar(1000); expect(n()).toBe('0');
   });
 
-  it('mouse, toque, foco e teclas no palco não pausam nem param', () => {
+  it('não tem controle: mouse, toque, foco e teclas no palco não pausam nem param', () => {
     montar();
     const texto = screen.getByText('texto');
     fireEvent.pointerEnter(palco());
@@ -45,19 +44,8 @@ describe('usePalcoAutomatico', () => {
     fireEvent.keyDown(texto, { key: 'ArrowRight' });
     fireEvent.keyDown(texto, { key: 'Enter' });
     andar(1001); expect(n()).toBe('1');
-    expect(palco().getAttribute('data-tocando')).toBe('true');
+    expect(palco().getAttribute('data-congelado')).toBe('false');
     andar(1000); expect(n()).toBe('2');
-  });
-
-  it('só o botão pausa; Assistir retoma de onde parou', () => {
-    montar();
-    andar(600);
-    fireEvent.click(screen.getByRole('button', { name: 'Alternar' }));
-    expect(palco().getAttribute('data-tocando')).toBe('false');
-    andar(5000); expect(n()).toBe('0');
-    fireEvent.click(screen.getByRole('button', { name: 'Alternar' }));
-    andar(399); expect(n()).toBe('0');
-    andar(2); expect(n()).toBe('1');
   });
 
   it('congela com a aba oculta e retoma ao voltar', () => {
@@ -65,11 +53,12 @@ describe('usePalcoAutomatico', () => {
     andar(700);
     Object.defineProperty(document, 'hidden', { value: true, configurable: true });
     act(() => { document.dispatchEvent(new Event('visibilitychange')); });
-    expect(palco().getAttribute('data-pausado')).toBe('true');
+    expect(palco().getAttribute('data-congelado')).toBe('true');
     andar(5000); expect(n()).toBe('0');
     Object.defineProperty(document, 'hidden', { value: false, configurable: true });
     act(() => { document.dispatchEvent(new Event('visibilitychange')); });
-    andar(301); expect(n()).toBe('1');
+    andar(299); expect(n()).toBe('0');
+    andar(2); expect(n()).toBe('1');
   });
 
   it('só corre com o palco visível (IntersectionObserver)', () => {

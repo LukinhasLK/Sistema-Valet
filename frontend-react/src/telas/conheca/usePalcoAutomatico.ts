@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 
 /**
  * Reprodução das apresentações públicas (ApresentacaoPerdidinho e DemoGoogleCalendar): rolam como um vídeo.
  *
  * - Toca sozinha desde a montagem, em loop, inclusive com prefers-reduced-motion (aí a peça só tira o movimento).
- * - Só o botão Pausar/Assistir (`alternar`) para e retoma. Clique, toque, hover ou foco no palco não mudam nada.
+ *   Não há controle: clique, toque, hover, foco ou teclas no palco não mudam nada.
  * - Economia: com o palco fora da tela (menos de metade à vista) ou a aba oculta, o tempo congela; ao voltar,
- *   retoma de onde parou (o tempo restante do estado é guardado, também depois de Pausar).
+ *   retoma de onde parou (o tempo restante do estado é guardado). `congelado` avisa a peça (a linha de progresso para).
  * - Um temporizador por `chave`: quando a peça muda de estado, a chave muda e o tempo recomeça.
  *   O foco nunca é movido e nada é anunciado aqui.
  */
@@ -21,7 +21,6 @@ interface Opcoes {
 }
 
 export function usePalcoAutomatico({ raiz, atraso, chave, aoPassar }: Opcoes) {
-  const [tocando, setTocando] = useState(true);
   const [visivel, setVisivel] = useState(() => typeof IntersectionObserver === 'undefined');
   const [aba, setAba] = useState(() => !document.hidden);
   const passar = useRef(aoPassar);
@@ -48,7 +47,7 @@ export function usePalcoAutomatico({ raiz, atraso, chave, aoPassar }: Opcoes) {
     };
   }, [raiz]);
 
-  const correndo = tocando && visivel && aba;
+  const correndo = visivel && aba;
 
   useEffect(() => {
     if (!correndo) return;
@@ -61,10 +60,8 @@ export function usePalcoAutomatico({ raiz, atraso, chave, aoPassar }: Opcoes) {
     return () => { clearTimeout(espera); atual.restante = Math.max(0, atual.restante - (Date.now() - inicio)); };
   }, [correndo, atraso, chave]);
 
-  const alternar = useCallback(() => setTocando((t) => !t), []);
-  /** Ligada, mas congelada por estar fora da tela ou com a aba oculta (a linha de progresso congela junto). */
-  const pausado = tocando && !correndo;
-  return { tocando, pausado, alternar };
+  /** Fora da tela ou com a aba oculta: o tempo (e a linha de progresso) congela. */
+  return { congelado: !correndo };
 }
 
 /** Piso de tempo por cena: menos que isso não dá para ler nem olhar a miniatura. */

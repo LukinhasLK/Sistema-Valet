@@ -20,12 +20,12 @@ const duracaoDaCena = (c: HTMLElement) => {
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('ApresentacaoPerdidinho', () => {
-  it('é só para assistir: palco animado oculto do leitor de tela, roteiro completo e um único botão', () => {
+  it('é só para assistir: sem nenhum botão, palco animado oculto do leitor de tela e roteiro completo', () => {
     const { container } = montar();
     expect(cenaDe(container)).toBe('1');
     expect(container.querySelector('.palco__selo')?.textContent).toBe('Demonstração · dados fictícios');
     expect(container.querySelectorAll('input, textarea, select, [tabindex]').length).toBe(0);
-    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Pausar']);
+    expect(screen.queryAllByRole('button')).toEqual([]);
     expect(raiz(container).hasAttribute('tabindex')).toBe(false);
     // O que se move não é lido nem anunciado.
     expect(container.querySelector('.palco__guia')?.getAttribute('aria-hidden')).toBe('true');
@@ -45,7 +45,7 @@ describe('ApresentacaoPerdidinho', () => {
   it('rola sozinha: cada cena dura o tempo de ler (mínimo 4 s), sem anunciar, e volta ao início', () => {
     vi.useFakeTimers();
     const { container } = montar();
-    expect(raiz(container).hasAttribute('data-tocando')).toBe(true);
+    expect(raiz(container).hasAttribute('data-congelado')).toBe(false);
     const duracoes: number[] = [];
     for (let i = 0; i < 7; i++) duracoes.push(duracaoDaCena(container));
     expect(cenaDe(container)).toBe('1');
@@ -56,23 +56,17 @@ describe('ApresentacaoPerdidinho', () => {
     expect(container.querySelectorAll('[aria-live]').length).toBe(0);
   });
 
-  it('clicar ou passar o mouse no palco não para nada; só Pausar para e Assistir retoma', () => {
+  it('clicar, passar o mouse ou teclar no palco não para nada', () => {
     vi.useFakeTimers();
     const { container } = montar();
     fireEvent.pointerEnter(raiz(container));
     fireEvent.pointerDown(container.querySelector('.palco__quadro') as HTMLElement);
     fireEvent.click(container.querySelector('.palco__quadro') as HTMLElement);
     fireEvent.keyDown(raiz(container), { key: 'ArrowRight' });
+    fireEvent.keyDown(raiz(container), { key: ' ' });
     expect(cenaDe(container)).toBe('1');
     duracaoDaCena(container);
     expect(cenaDe(container)).toBe('2');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Pausar' }));
-    expect(raiz(container).hasAttribute('data-tocando')).toBe(false);
-    andar(60000);
-    expect(cenaDe(container)).toBe('2');
-    fireEvent.click(screen.getByRole('button', { name: 'Assistir' }));
-    expect(raiz(container).hasAttribute('data-tocando')).toBe(true);
     duracaoDaCena(container);
     expect(cenaDe(container)).toBe('3');
   });
@@ -82,7 +76,7 @@ describe('ApresentacaoPerdidinho', () => {
     const { container } = montar();
     Object.defineProperty(document, 'hidden', { value: true, configurable: true });
     act(() => { document.dispatchEvent(new Event('visibilitychange')); });
-    expect(raiz(container).hasAttribute('data-pausado')).toBe(true);
+    expect(raiz(container).hasAttribute('data-congelado')).toBe(true);
     andar(60000);
     expect(cenaDe(container)).toBe('1');
     Object.defineProperty(document, 'hidden', { value: false, configurable: true });
@@ -97,7 +91,6 @@ describe('ApresentacaoPerdidinho', () => {
       matches: q.includes('prefers-reduced-motion'), media: q, addEventListener: () => undefined, removeEventListener: () => undefined,
     }));
     const { container } = montar();
-    expect(screen.getByRole('button', { name: 'Pausar' })).toBeTruthy();
     duracaoDaCena(container);
     duracaoDaCena(container);
     expect(cenaDe(container)).toBe('3');

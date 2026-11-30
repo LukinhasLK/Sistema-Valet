@@ -437,7 +437,7 @@ $dgc-escala-borda: #1b8a5a;
 
 /* Anel que pulsa uma vez em volta do elemento que a demo vai "clicar", e um leve aperto no fim.
    O atraso vem da raiz (--dgc-pulso-atraso = tempo do quadro − 800 ms): o pulso termina quando a ação acontece.
-   Só opacity/transform, num ::before (o ::after do item do celular é o chevron). Pausado, congela com o tempo. */
+   Só opacity/transform, num ::before (o ::after do item do celular é o chevron). Fora da tela, congela com o tempo. */
 @media (prefers-reduced-motion: no-preference) {
   .dgc [data-alvo] {
     animation: dgc-aperta 220ms $dgc-curva calc(var(--dgc-pulso-atraso, 0ms) + 580ms);
@@ -454,7 +454,7 @@ $dgc-escala-borda: #1b8a5a;
   }
   .dgc .pf-btn[data-alvo]::before { border-radius: calc(var(--pf-radius-sm) + 4px); }
   .dgc__item-cabeca[data-alvo]::before { border-radius: 12px; }
-  .dgc:is([data-pausado], :not([data-tocando])) :is([data-alvo], [data-alvo]::before) { animation-play-state: paused; }
+  .dgc[data-congelado] :is([data-alvo], [data-alvo]::before) { animation-play-state: paused; }
 }
 
 /* Responsivo ------------------------------------------------------------------------------------ */
@@ -480,6 +480,11 @@ $dgc-escala-borda: #1b8a5a;
   .dgc__adicionar.pf-btn { justify-self: stretch; justify-content: center; }
   .dgc__painel { padding: 12px 14px 14px; }
   .dgc__celular { width: 100%; max-width: 300px; }
+}
+
+@media (max-width: 400px) {
+  /* Ao lado da chamada, em tela estreita, "Etapa 2 de 4" não cabe: fica "2 de 4". */
+  .dgc__progresso-rotulo { display: none; }
 }
 
 @media (max-width: 359px) {

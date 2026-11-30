@@ -15,7 +15,7 @@ import './demo-google-calendar.scss';
  *
  * Rola sozinha como um vídeo, em loop (usePalcoAutomatico): um roteiro linear de quadros (QUADROS), cada um com o
  * tempo de ler a fala do Perdidinho. Os "cliques" são só visuais (data-alvo marca o elemento que a demo vai acionar);
- * nada no palco é botão. O único controle é Pausar/Assistir; a chamada fica fixa no rodapé.
+ * nada no palco é botão e não há controle (pedido do dono); só a chamada, fixa no rodapé.
  * Leitores de tela: o palco animado é aria-hidden e nada é anunciado; o roteiro completo fica numa lista oculta.
  */
 
@@ -173,13 +173,13 @@ export default function DemoGoogleCalendar({ destino, rotuloAcao }: Props) {
   const [indice, setIndice] = useState(0);
   const palco = useRef<HTMLDivElement>(null);
   const reduzirMovimento = useMovimentoReduzido();
-  const { tocando, pausado, alternar } = usePalcoAutomatico({
+  const { congelado } = usePalcoAutomatico({
     raiz: palco, atraso: TEMPOS[indice], chave: indice,
     aoPassar: () => setIndice((n) => (n + 1) % QUADROS.length),
   });
   const q = QUADROS[indice];
   const tem = (f: Feito) => q.feito.includes(f);
-  // O anel de "clique" acompanha o quadro; pausado, congela junto com o tempo (CSS).
+  // O anel de "clique" acompanha o quadro; fora da tela, congela junto com o tempo (CSS).
   const { alvo } = q;
   const guia = guiaDe(q);
   const etapa = ETAPAS[q.passo - 1];
@@ -195,7 +195,7 @@ export default function DemoGoogleCalendar({ destino, rotuloAcao }: Props) {
 
   return (
     <div ref={palco} className="palco dgc" role="group" aria-label="Do Park Flash ao celular" data-passo={q.passo} data-ficticio=""
-      data-tocando={tocando || undefined} data-pausado={pausado || undefined}
+      data-congelado={congelado || undefined}
       style={{ '--dgc-pulso-atraso': `${TEMPOS[indice] - PULSO_MS}ms` } as CSSProperties}>
       <div className="palco__cabeca">
         <span className="palco__janela" aria-hidden="true"><span /><span /><span /></span>
@@ -359,11 +359,8 @@ export default function DemoGoogleCalendar({ destino, rotuloAcao }: Props) {
             </li>
           ))}
         </ol>
-        <span className="palco__progresso" aria-hidden="true">Etapa {q.passo} de {ETAPAS.length}</span>
+        <span className="palco__progresso" aria-hidden="true"><span className="dgc__progresso-rotulo">Etapa </span>{q.passo} de {ETAPAS.length}</span>
         <Link className="pf-btn pf-btn--primary pf-btn--sm palco__chamada" to={destino}>{rotuloAcao}<Icone nome="seta" tamanho={16} /></Link>
-        <button type="button" className="pf-btn pf-btn--ghost pf-btn--sm palco__assistir" onClick={alternar}>
-          {tocando ? 'Pausar' : 'Assistir'}
-        </button>
       </div>
     </div>
   );

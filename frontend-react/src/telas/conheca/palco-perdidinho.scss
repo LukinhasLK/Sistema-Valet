@@ -2,12 +2,12 @@
  * Palco do Perdidinho: a moldura comum da apresentação do /conheca (ApresentacaoPerdidinho, apr__*)
  * e da demo do /google-calendar (DemoGoogleCalendar, dgc__*). As duas peças são da mesma família:
  * cartão branco, borda --pf-border, raio 16 px, sombra suave, cabeçalho de janela com o selo,
- * o guia (Perdidinho + balão) à esquerda, o quadro à direita e o rodapé com o progresso, a chamada e Pausar/Assistir.
+ * o guia (Perdidinho + balão) à esquerda, o quadro à direita e o rodapé com o progresso e a chamada.
  * As duas rolam sozinhas como um vídeo: guia e quadro são só visuais (sem clique, hover nem seleção).
  *
  * Estado em data-* na raiz .palco: data-cena (1..7, apresentação), data-passo (1..4, Google Calendar),
- * data-tocando (tocando; sem ele, o visitante pausou), data-pausado (tocando, mas congelado fora da tela ou com a
- * aba oculta). data-ficticio marca os R$ fictícios para o e2e.
+ * data-congelado (fora da tela ou com a aba oculta: o tempo e a linha de progresso param; não há controle de pausa).
+ * data-ficticio marca os R$ fictícios para o e2e.
  *
  * Movimento (só transform/opacity, cada um com um propósito):
  * - troca de cena/passo: o quadro novo entra com opacity + 8 px, 240 ms ease-out (continuidade:
@@ -46,7 +46,7 @@ $palco-desligado: color-mix(in srgb, var(--pf-text) 15%, var(--pf-text-muted));
   /* Ao trocar de passo, a moldura volta à vista abaixo do topo fixo da página. */
   scroll-margin-top: 84px;
 
-  /* Foco (só a chamada e Pausar/Assistir recebem): anel azul opaco (5,9:1 sobre branco). */
+  /* Foco (só a chamada recebe): anel azul opaco (5,9:1 sobre branco). */
   :is(button, a):focus-visible {
     outline: 2px solid var(--pf-blue);
     outline-offset: 2px;
@@ -187,17 +187,9 @@ $palco-desligado: color-mix(in srgb, var(--pf-text) 15%, var(--pf-text-muted));
   background: var(--pf-surface, #fff);
 }
 
-/* Rodapé: progresso à esquerda; a chamada e Pausar/Assistir à direita, com 44 px de alvo e lugar fixo
-   (o rótulo de Pausar/Assistir muda, a largura não). */
+/* Rodapé: progresso à esquerda e a chamada à direita, com 44 px de alvo. */
 .palco__controles .pf-btn { flex: none; min-height: 44px; padding: 0 16px; }
 .palco__chamada.pf-btn { margin-left: auto; }
-.palco__assistir.pf-btn { min-width: 120px; justify-content: center; }
-/* Pausado pelo visitante: o botão "Assistir" ganha o azul suave, para chamar de volta. */
-.palco:not([data-tocando]) .palco__assistir.pf-btn {
-  border-color: rgba(24, 106, 157, .45);
-  background: var(--pf-blue-soft);
-  color: var(--pf-blue-press);
-}
 
 /* Pontos de progresso (só visuais, não clicáveis): o atual vira uma pílula. */
 .palco__pontos {
@@ -256,7 +248,7 @@ $palco-desligado: color-mix(in srgb, var(--pf-text) 15%, var(--pf-text-muted));
 }
 
 /* Linha que preenche a pílula do ponto atual no tempo da cena (a peça a monta com key por cena/passo, então
-   recomeça do zero a cada troca). Pausada (botão, fora da tela, aba oculta) congela junto com o tempo. */
+   recomeça do zero a cada troca). Fora da tela ou com a aba oculta, congela junto com o tempo. */
 .palco__linha {
   position: absolute;
   top: 50%;
@@ -270,8 +262,7 @@ $palco-desligado: color-mix(in srgb, var(--pf-text) 15%, var(--pf-text-muted));
   pointer-events: none;
   animation: palco-enche var(--palco-intervalo) linear both;
 }
-.palco:not([data-tocando]) .palco__linha,
-.palco[data-pausado] .palco__linha { animation-play-state: paused; }
+.palco[data-congelado] .palco__linha { animation-play-state: paused; }
 
 /* "3 de 7" com barra fina: só no celular, no lugar dos pontos. */
 .palco__progresso {
@@ -367,25 +358,18 @@ $palco-desligado: color-mix(in srgb, var(--pf-text) 15%, var(--pf-text-muted));
 
   .palco__quadro { gap: 14px; padding: 16px 16px 20px; }
 
-  /* Rodapé em duas linhas: "3 de 7" com a barra em cima; a chamada e Pausar/Assistir embaixo, 44 px cada. */
-  .palco__controles {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: 'progresso progresso' 'chamada assistir';
-    gap: 10px 8px;
-    padding: 12px;
-  }
+  /* Rodapé em uma linha: "3 de 7" com a barra fina à esquerda e a chamada (44 px) à direita. */
+  .palco__controles { gap: 12px; padding: 12px; }
   .palco__pontos { display: none; }
-  .palco__progresso { display: block; grid-area: progresso; }
-  .palco__chamada.pf-btn { grid-area: chamada; min-width: 0; margin: 0; padding: 0 12px; }
-  .palco__assistir.pf-btn { grid-area: assistir; min-width: 104px; padding: 0 12px; }
+  .palco__progresso { display: block; }
+  .palco__chamada.pf-btn { padding: 0 12px; }
 }
 
 @media (max-width: 400px) {
   .palco__chamada.pf-btn svg { display: none; }
 }
 
-/* Reduzir movimento: só opacity curta; barra muda sem deslizar; sem a linha do autoplay. ----------- */
+/* Reduzir movimento: continua rolando; só opacity curta, barra muda sem deslizar, sem a linha. ----------- */
 @media (prefers-reduced-motion: reduce) {
   .palco__quadro { animation: palco-aparece 120ms linear both; }
   .palco__quadro[data-saindo] > *,

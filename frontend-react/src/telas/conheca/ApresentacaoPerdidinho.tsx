@@ -14,9 +14,9 @@ import './apresentacao-perdidinho.scss';
 
 /**
  * "O turno pelo Perdidinho": sete cenas com dados fictícios, só no navegador. Rola sozinha como um vídeo, em loop,
- * sem nada para o visitante conduzir: o único controle é Pausar/Assistir (WCAG 2.2.2), e a chamada para os planos
- * fica fixa no rodapé. Cada cena dura o tempo de ler a fala (tempoDeLeitura, piso de 4 s). Congela fora da tela e
- * com a aba oculta (usePalcoAutomatico). Movimento reduzido: também rola, com troca instantânea e o Perdidinho parado.
+ * sem nada para o visitante conduzir nem controle algum (pedido do dono); só a chamada para os planos, fixa no
+ * rodapé. Cada cena dura o tempo de ler a fala (tempoDeLeitura, piso de 4 s). Congela fora da tela e com a aba
+ * oculta (usePalcoAutomatico). Movimento reduzido: também rola, com troca instantânea e o Perdidinho parado.
  *
  * Leitores de tela: o palco animado (guia e quadro) é aria-hidden e nada é anunciado nas trocas; o roteiro completo,
  * cena por cena, fica numa lista visualmente oculta. Estado visual em data-* na raiz (ver apresentacao-perdidinho.scss).
@@ -90,7 +90,7 @@ export default function ApresentacaoPerdidinho() {
   // O quadro acompanha `cena` com 140 ms de atraso: é o tempo da saída da cena anterior.
   const [cenaQuadro, setCenaQuadro] = useState(1);
   const [carimbou, setCarimbou] = useState(false);
-  const { tocando, pausado, alternar } = usePalcoAutomatico({
+  const { congelado } = usePalcoAutomatico({
     raiz, atraso: TEMPOS[cena - 1], chave: cena,
     aoPassar: () => setCena((n) => (n >= TOTAL ? 1 : n + 1)),
   });
@@ -126,8 +126,7 @@ export default function ApresentacaoPerdidinho() {
 
   return (
     <div ref={raiz} className="palco apr" role="group" aria-label="O turno pelo Perdidinho"
-      data-apresentacao="" data-ficticio="" data-cena={cena} data-tocando={tocando || undefined}
-      data-pausado={pausado || undefined}>
+      data-apresentacao="" data-ficticio="" data-cena={cena} data-congelado={congelado || undefined}>
       <div className="palco__cabeca">
         <span className="palco__janela" aria-hidden="true"><span /><span /><span /></span>
         <p className="palco__unidade">Park Flash · {UNIDADE}</p>
@@ -251,9 +250,6 @@ export default function ApresentacaoPerdidinho() {
           <span className="apr__barra" style={{ '--apr-progresso': (cena - 1) / (TOTAL - 1) } as CSSProperties} />
         </span>
         <Link className="pf-btn pf-btn--primary pf-btn--sm palco__chamada" to="/planos">Ver os planos<Icone nome="seta" tamanho={16} /></Link>
-        <button type="button" className="pf-btn pf-btn--ghost pf-btn--sm palco__assistir" onClick={alternar}>
-          {tocando ? 'Pausar' : 'Assistir'}
-        </button>
       </div>
     </div>
   );

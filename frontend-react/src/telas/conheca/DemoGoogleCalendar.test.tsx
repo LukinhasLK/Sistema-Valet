@@ -20,12 +20,12 @@ const ate = (cond: () => boolean) => {
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('DemoGoogleCalendar', () => {
-  it('é só para assistir: nada no palco é botão ou campo, e o roteiro completo fica para o leitor de tela', () => {
+  it('é só para assistir: nenhum botão nem campo, e o roteiro completo fica para o leitor de tela', () => {
     const { container } = montar();
     expect(document.activeElement).toBe(document.body);
     expect(titulo(container)).toBe('Escolha um evento');
     expect(container.querySelector('.palco__selo')?.textContent).toBe('Demonstração · dados fictícios');
-    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Pausar']);
+    expect(screen.queryAllByRole('button')).toEqual([]);
     expect(container.querySelectorAll('input, textarea, select, [tabindex], [aria-pressed], [aria-expanded]').length).toBe(0);
     expect(container.querySelector('.palco__quadro')?.getAttribute('aria-hidden')).toBe('true');
     expect(container.querySelector('.palco__guia')?.getAttribute('aria-hidden')).toBe('true');
@@ -76,23 +76,30 @@ describe('DemoGoogleCalendar', () => {
     expect(container.querySelector('.dgc__detalhe')?.textContent).toContain('Veículos previstos120');
   });
 
-  it('clicar ou passar o mouse no palco não para nada; só Pausar para e Assistir retoma', () => {
+  it('clicar ou passar o mouse no palco não para nada', () => {
     vi.useFakeTimers();
     const { container } = montar();
-    const quadro = container.querySelector('.palco__quadro') as HTMLElement;
     fireEvent.pointerEnter(raiz(container));
-    fireEvent.pointerDown(quadro);
+    fireEvent.pointerDown(container.querySelector('.palco__quadro') as HTMLElement);
     fireEvent.click(container.querySelector('.dgc__evento') as HTMLElement);
     ate(() => passoDe(container) === '2');
-    expect(raiz(container).hasAttribute('data-tocando')).toBe(true);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Pausar' }));
-    andar(60000);
     expect(passoDe(container)).toBe('2');
-    expect(raiz(container).hasAttribute('data-tocando')).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Assistir' }));
     ate(() => passoDe(container) === '3');
     expect(passoDe(container)).toBe('3');
+  });
+
+  it('congela com a aba oculta e retoma ao voltar', () => {
+    vi.useFakeTimers();
+    const { container } = montar();
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(raiz(container).hasAttribute('data-congelado')).toBe(true);
+    andar(60000);
+    expect(container.querySelector('[data-marcado]')).toBeNull();
+    Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    ate(() => !!container.querySelector('[data-marcado]'));
+    expect(container.querySelector('[data-marcado]')).not.toBeNull();
   });
 
   it('com movimento reduzido também rola sozinha', () => {
@@ -101,7 +108,7 @@ describe('DemoGoogleCalendar', () => {
       matches: q.includes('prefers-reduced-motion'), media: q, addEventListener: () => undefined, removeEventListener: () => undefined,
     }));
     const { container } = montar();
-    expect(raiz(container).hasAttribute('data-tocando')).toBe(true);
+    expect(raiz(container).hasAttribute('data-congelado')).toBe(false);
     ate(() => passoDe(container) === '2');
     expect(passoDe(container)).toBe('2');
   });

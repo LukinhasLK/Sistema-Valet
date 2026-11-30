@@ -10,7 +10,7 @@
  * - cena 3 (momento assinatura): a ficha abre e, 300 ms depois, o componente a fecha; o rasgo e o
  *   carimbo são os da FichaPapel (aqui só posicionamos o carimbo);
  * - progresso: .palco__linha (palco-perdidinho.scss) preenche o ponto atual no tempo da cena (o tempo de ler a
- *   fala), linear; congela quando pausada.
+ *   fala), linear; congela fora da tela e com a aba oculta.
  * Reduzir movimento: continua rolando, com troca instantânea, ficha já fechada (sem carimbo animado) e sem a linha.
  */
 
