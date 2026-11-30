@@ -204,4 +204,27 @@ class RevisaoFichasIntegracaoTest {
                         "Não dá para registrar pagamento de ficha com data futura; salve como 'Falta pagar'."));
         assertThat(jdbc.sql("SELECT COUNT(*) FROM ficha WHERE unidade_id = :u").param("u", un).query(Long.class).single()).isZero();
     }
+
+    // ------------------------------------------------------------------ 4. teto da diária na conferência
+
+    @Test
+    void reconhecerDiariaAcimaDeDezMilERecusado() throws Exception {
+        String dono = login(DONO);
+        corte(hoje.minusYears(1));
+        long un = unidade(dono);
+        long a = manobrista(dono);
+        long f = criar("/api/fichas", ficha(hoje, un, linha(a, null)), dono);
+        String pedido = """
+                {"manobristaId":%d,"valor":%s,"custoConferido":100,"dataConferida":"%s","turnoConferido":"NOITE","unidadeConferida":%d}
+                """;
+        mvc.perform(com(post("/api/pagamentos-manobristas/conferencia/" + f), dono)
+                        .content(pedido.formatted(a, "10000.01", hoje, un)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.campos.valor").value("não pode passar de R$ 10.000 por turno"));
+        assertThat(diariasReconhecidas(f)).isZero();
+        mvc.perform(com(post("/api/pagamentos-manobristas/conferencia/" + f), dono)
+                        .content(pedido.formatted(a, "10000.00", hoje, un)))
+                .andExpect(status().isOk());
+        assertThat(diariasReconhecidas(f)).isEqualTo(1);
+    }
 }
