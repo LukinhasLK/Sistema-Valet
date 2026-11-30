@@ -25,8 +25,29 @@ $dgc-escala-borda: #1b8a5a;
 .dgc {
   .palco__quadro {
     animation-duration: 220ms;
-    /* Altura do passo mais alto (4, com o celular): trocar de passo não empurra a página. */
-    min-height: 520px;
+    /* Altura do passo mais alto, medida no Chrome na coluna mais estreita de cada faixa: trocar de passo não
+       empurra a página e a reserva (conheca.scss) é igual ao palco. */
+    min-height: 436px;
+  }
+  /* Passos 2 e 3 têm pouco conteúdo: fica centrado no espaço abaixo do título, sem um vão só embaixo. */
+  &:is([data-passo='2'], [data-passo='3']) .palco__quadro {
+    > .dgc__titulo + * { margin-top: auto; }
+    > :last-child { margin-bottom: auto; }
+  }
+}
+
+/* Botões e campos de mentira (tela de exemplo, nada é clicável): menores e em tom apagado, para não
+   competirem com a chamada real do rodapé. */
+.dgc .palco__quadro .pf-btn {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 13px;
+  box-shadow: none;
+  &.pf-btn--primary {
+    border-color: rgba(24, 106, 157, .35);
+    background: var(--pf-blue-soft);
+    color: var(--pf-blue-press);
   }
 }
 
@@ -59,7 +80,6 @@ $dgc-escala-borda: #1b8a5a;
 .dgc__acoes { display: flex; flex-wrap: wrap; gap: 10px; }
 .dgc__acoes { animation: dgc-aparece 180ms $dgc-curva both; }
 
-.dgc__acao.pf-btn { min-height: 44px; padding: 0 18px; }
 .dgc__acao.pf-btn[data-desligado] {
   border-color: var(--pf-border-strong);
   background: var(--pf-surface-alt);
@@ -218,7 +238,7 @@ $dgc-escala-borda: #1b8a5a;
   }
 }
 .dgc__dia-hora { font-weight: 500; color: $dgc-suave; font-variant-numeric: tabular-nums; }
-.dgc__acoes-vaga { flex: none; height: 44px; }
+.dgc__acoes-vaga { flex: none; height: 36px; }
 
 /* Passo 2: link gerado ---------------------------------------------------------------------- */
 .dgc__link {
@@ -239,15 +259,15 @@ $dgc-escala-borda: #1b8a5a;
 .dgc__link-campo {
   flex: 1 1 auto;
   min-width: 0;
-  height: 44px;
+  height: 38px;
   padding: 0 12px;
   overflow: hidden;
   border: 1px solid var(--pf-border-strong);
   border-radius: 10px;
   background: var(--pf-surface-alt);
   color: var(--pf-text);
-  font-size: 16px;
-  line-height: 42px;
+  font-size: 14px;
+  line-height: 36px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -255,11 +275,7 @@ $dgc-escala-borda: #1b8a5a;
   &[data-vazio] { color: $dgc-suave; }
 }
 
-:is(.dgc__copiar, .dgc__colar).pf-btn {
-  flex: none;
-  min-height: 44px;
-  padding: 0 14px;
-}
+:is(.dgc__copiar, .dgc__colar).pf-btn { flex: none; }
 .dgc__copiar.pf-btn[data-copiado] {
   border-color: transparent;
   background: var(--pf-success-soft);
@@ -324,8 +340,10 @@ $dgc-escala-borda: #1b8a5a;
   padding: 6px;
 }
 @media (min-width: 961px) {
-  .dgc__pronto { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 32px; }
-  .dgc__celular { height: 428px; }
+  /* A nota fica ao lado, alinhada ao topo do celular, em coluna curta. */
+  .dgc__pronto { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 28px; }
+  .dgc__pronto .dgc__nota { max-width: 240px; padding-top: 16px; }
+  .dgc__celular { height: 344px; }
 }
 
 .dgc__celular-dia {
@@ -418,7 +436,7 @@ $dgc-escala-borda: #1b8a5a;
     display: flex;
     justify-content: space-between;
     gap: 10px;
-    padding: 5px 0;
+    padding: 4px 0;
     border-top: 1px solid rgba(16, 40, 63, .08);
   }
   dt { color: $dgc-suave; }
@@ -461,17 +479,24 @@ $dgc-escala-borda: #1b8a5a;
 @media (max-width: 960px) {
   .dgc__eventos { grid-template-columns: minmax(0, 1fr); }
   /* Cartões empilhados: o passo 1 com "Próximo" passa a ser o mais alto; a semana sai (não cabe). */
-  .dgc .palco__quadro { min-height: 540px; }
+  .dgc .palco__quadro { min-height: 460px; }
   .dgc__semana,
   .dgc__acoes-vaga { display: none; }
+  /* Cartões empilhados e compactos (o local está no celular do passo 4 e no roteiro). */
+  .dgc__eventos { gap: 8px; }
+  .dgc__evento { padding: 10px 12px; }
+  .dgc__evento-local { display: none; }
+  .dgc__evento-situacao { margin-top: 4px; }
 }
 
 @media (max-width: 640px) {
-  /* Fala mais longa com o Perdidinho de 56 px: o quadro não desce quando a fala muda. */
-  .dgc .palco__guia { min-height: 148px; }
-  .dgc .palco__quadro { min-height: 520px; }
-  .dgc__eventos { gap: 10px; }
-  .dgc__evento { padding: 12px 14px; }
+  /* Fala mais longa com o Perdidinho de 56 px (medida em 360 px): o quadro não desce quando a fala muda. */
+  .dgc .palco__guia { min-height: 108px; }
+  .dgc .palco__quadro { gap: 12px; min-height: 447px; }
+  /* Botão de mentira com rótulo longo quebra em duas linhas em vez de passar da borda. */
+  .dgc__acao.pf-btn { height: auto; padding-block: 7px; white-space: normal; text-align: center; line-height: 1.3; }
+  /* Detalhe aberto inteiro dentro da tela do celular (até "Situação"). */
+  .dgc__detalhe > div { padding: 3px 0; }
   .dgc__link-linha { flex-wrap: wrap; }
   .dgc__link-campo { flex-basis: 100%; }
   :is(.dgc__copiar, .dgc__colar).pf-btn { flex: 1 1 auto; justify-content: center; }
@@ -488,7 +513,8 @@ $dgc-escala-borda: #1b8a5a;
 }
 
 @media (max-width: 359px) {
-  .dgc .palco__guia { min-height: 168px; }
+  .dgc .palco__guia { min-height: 148px; }
+  .dgc .palco__quadro { min-height: 447px; }
 }
 
 /* Reduzir movimento: sem deslocamento nem escala. ------------------------------------------------- */
