@@ -40,25 +40,27 @@ const RESULTADO = RECEITA - CUSTOS - FIXAS;
 const SOCIOS = [{ nome: 'Sócio A', parte: 60 }, { nome: 'Sócio B', parte: 40 }];
 const SAIDA_MS = 140;
 const CARIMBO_MS = 300;
+/** Cenas com tabela ou lista (resumo, ficha, diárias, relatório): tempo a mais para percorrer as linhas. */
+const OLHAR_TABELA_MS = 1500;
 
 interface Cena {
   titulo: string; humor: HumorMascote; fala: string;
   /** O que a miniatura mostra (vai no roteiro para leitores de tela). */
   descricao: string;
-  /** Tempo a mais para olhar a cena, além da leitura da fala. */
+  /** Tempo a mais para olhar a cena, além da leitura da fala (tabelas e listas). */
   extraMs?: number;
 }
 
 const CENAS: Cena[] = [
   { titulo: 'Lance o turno', humor: 'acenando', descricao: 'Ficha nova no celular com ticket final 1.342 e 140 carros.',
     fala: 'Oi, eu sou o Perdidinho. No fim do turno, o operador digita o último ticket e a conta dos carros sai sozinha.' },
-  { titulo: 'Confira', humor: 'apontando', descricao: 'Resumo da ficha com tickets, carros, recebimentos e saldo, e os botões Conferir e Devolver.',
+  { titulo: 'Confira', humor: 'apontando', extraMs: OLHAR_TABELA_MS, descricao: 'Resumo da ficha com tickets, carros, recebimentos e saldo, e os botões Conferir e Devolver.',
     fala: 'A gestão confere tickets, recebimentos e equipe. Não bateu? A ficha volta ao operador com o motivo escrito.' },
-  { titulo: 'Feche o caixa', humor: 'comemorando', descricao: 'Ficha de caixa que é fechada e recebe o carimbo.',
+  { titulo: 'Feche o caixa', humor: 'comemorando', extraMs: OLHAR_TABELA_MS, descricao: 'Ficha de caixa que é fechada e recebe o carimbo.',
     fala: 'Carimbado. Ninguém mexe mais nos números, e o histórico guarda quem lançou, conferiu e fechou.' },
-  { titulo: 'Pague a equipe', humor: 'explicando', descricao: 'Diárias da equipe com chave Pix parcial: Ana paga e Bruno a pagar.',
+  { titulo: 'Pague a equipe', humor: 'explicando', extraMs: OLHAR_TABELA_MS, descricao: 'Diárias da equipe com chave Pix parcial: Ana paga e Bruno a pagar.',
     fala: 'As diárias aparecem com a chave Pix. Você paga pelo seu banco e marca como pago aqui.' },
-  { titulo: 'Veja o resultado', humor: 'feliz', descricao: 'Resultado do mês, divisão entre sócios de 60% e 40% e relatório em PDF ou Excel.',
+  { titulo: 'Veja o resultado', humor: 'feliz', extraMs: OLHAR_TABELA_MS, descricao: 'Resultado do mês, divisão entre sócios de 60% e 40% e relatório em PDF ou Excel.',
     fala: 'No fim do mês, o resultado vira relatório em PDF ou Excel e é dividido entre os sócios pela participação.' },
   { titulo: 'Eu aviso o que falta', humor: 'pensando', descricao: 'Painel de atenção com 2 fichas para conferir e 1 diária a pagar.',
     fala: 'Ficou ficha sem conferir ou diária sem pagar? Eu aviso no sistema, e no celular se as notificações estiverem ativadas.' },
@@ -147,9 +149,9 @@ export default function ApresentacaoPerdidinho() {
             <div className="apr__tela">
               <div className="apr__celular">
                 <p className="apr__celular-topo">Nova ficha · Turno Dia</p>
-                <div className="apr__campo"><span>Ticket inicial</span><strong>{numero(TICKET_INICIAL)}</strong></div>
+                <div className="apr__campo"><span>Ticket inicial</span><strong>{TICKET_INICIAL}</strong></div>
                 <div className="apr__campo"><span>Cancelados</span><strong>{CANCELADOS}</strong></div>
-                <div className="apr__campo apr__campo--final"><span>Ticket final</span><strong>{numero(TICKET_FINAL)}</strong></div>
+                <div className="apr__campo apr__campo--final"><span>Ticket final</span><strong>{TICKET_FINAL}</strong></div>
                 <p className="apr__destaque">{numero(carros)} carros</p>
               </div>
             </div>
@@ -158,7 +160,7 @@ export default function ApresentacaoPerdidinho() {
           {cenaQuadro === 2 && (
             <div className="apr__tela">
               <dl className="apr__resumo">
-                <div><dt>Tickets</dt><dd>#{numero(TICKET_INICIAL)} a #{numero(TICKET_FINAL)}</dd></div>
+                <div><dt>Tickets</dt><dd>#{TICKET_INICIAL} a #{TICKET_FINAL}</dd></div>
                 <div><dt>Carros</dt><dd>{numero(carros)}</dd></div>
                 <div><dt>Dinheiro</dt><dd>{moeda(DINHEIRO)}</dd></div>
                 <div><dt>Cartão</dt><dd>{moeda(CARTAO)}</dd></div>
