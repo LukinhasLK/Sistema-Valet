@@ -96,6 +96,14 @@ export interface Confirmacao {
 }
 
 const URL = '/pagamentos-manobristas';
+/** O servidor aceita no máximo 100 diárias num mesmo pagamento. */
+export const MAX_DIARIAS_POR_PAGAMENTO = 100;
+/** Maior página que o servidor devolve (tamanho máximo de /diarias). */
+const TAMANHO_MAXIMO = 50;
+/** Trava de segurança da paginação (50 × 40 = 2.000 diárias de uma pessoa). */
+const LIMITE_PAGINAS = 40;
+/** Diárias ainda sem pagamento ativo: as nunca pagas e as que voltaram ao saldo por estorno. */
+const SITUACOES_COM_SALDO: Situacao[] = ['PENDENTE', 'ESTORNADO'];
 
 /** Só envia filtros preenchidos (o Angular omitia vazios e zeros). */
 function params(filtro: FiltroPagamentos): Parametros {
@@ -106,8 +114,24 @@ function params(filtro: FiltroPagamentos): Parametros {
 
 export const pagamentosServico = {
   resumo: (filtro: FiltroPagamentos) => api.get<Resumo>(`${URL}/resumo`, params(filtro)),
-  listar: <T>(aba: Aba, filtro: FiltroPagamentos, pagina: number) =>
-    api.get<Pagina<T>>(`${URL}/${aba}`, { ...params(filtro), pagina }),
+  listar: <T>(aba: Aba, filtro: FiltroPagamentos, pagina: number, tamanho?: number) =>
+    api.get<Pagina<T>>(`${URL}/${aba}`, { ...params(filtro), pagina, ...(tamanho ? { tamanho } : {}) }),
+  /**
+   * Todas as diárias com saldo de um manobrista (não só a página na tela), das mais antigas às mais novas.
+   * Usa os mesmos filtros do resumo ("Quem falta pagar"), para o total bater com o que a pessoa viu.
+   */
+  async pendentesDoManobrista(filtro: FiltroPagamentos, manobristaId: number): Promise<Diaria[]> {
+    const porId = new Map<number, Diaria>();
+    for (const situacao of SITUACOES_COM_SALDO) {
+      const consulta = { ...filtro, manobristaId, situacao };
+      for (let pagina = 0; pagina < LIMITE_PAGINAS; pagina++) {
+        const dados = await pagamentosServico.listar<Diaria>('diarias', consulta, pagina, TAMANHO_MAXIMO);
+        for (const d of dados.itens) if (d.saldo > 0 && d.manobristaId === manobristaId) porId.set(d.id, d);
+        if (dados.itens.length < TAMANHO_MAXIMO || (pagina + 1) * TAMANHO_MAXIMO >= dados.total) break;
+      }
+    }
+    return [...porId.values()].sort((a, b) => (a.data === b.data ? a.id - b.id : a.data < b.data ? -1 : 1));
+  },
   reconhecer: (candidato: Candidato, valor: string) =>
     api.post<{ id: number }>(`${URL}/conferencia/${candidato.fichaId}`, {
       manobristaId: candidato.manobristaId, custoConferido: candidato.custo, valor,
