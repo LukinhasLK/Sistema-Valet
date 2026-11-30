@@ -76,6 +76,13 @@ public class FichaService {
         if (fichas.existsByDataAndUnidadeIdAndTurno(pedido.data(), pedido.unidadeId(), pedido.turno())) {
             throw duplicada();
         }
+        var equipe = Objects.requireNonNullElse(pedido.manobristas(), List.<ManobristaFichaDto>of());
+        // Ficha com data futura não reconhece nem paga diária agora: ela fica para a conferência quando a data
+        // chegar. Pagamento marcado numa data futura é recusado em vez de ser ignorado em silêncio.
+        if (ator.nivel() != NivelAcesso.OPERADOR && pedido.data().isAfter(hoje())
+                && equipe.stream().anyMatch(m -> Boolean.TRUE.equals(m.pagaNaFicha()) && m.diaria().signum() > 0)) {
+            throw new RegraInvalidaException("Não dá para registrar pagamento de ficha com data futura; salve como 'Falta pagar'.");
+        }
         Ficha ficha = new Ficha();
         ficha.habilitarControlePagamentos();
         ficha.setResponsavelId(ator.id());
@@ -83,7 +90,6 @@ public class FichaService {
         fichas.saveAndFlush(ficha);
         auditar(ficha, ator.id(), "CRIAR", null);
         notificacoes.registrar(CategoriaNotificacao.FICHA_CRIADA, ficha.getId(), ficha.getUnidadeId());
-        var equipe = Objects.requireNonNullElse(pedido.manobristas(), List.<ManobristaFichaDto>of());
         // Antes da virada do controle de diárias o sistema não controla diárias: a ficha salva só com a equipe e os valores.
         var corte = inicioControleDiarias();
         if (corte != null && ficha.getData().isBefore(corte)) return FichaResponse.de(ficha);
@@ -108,6 +114,8 @@ public class FichaService {
         // O operador não cria dívida: a diária dele fica para a gestão reconhecer na conferência
         // de pagamentos, depois de conferir a ficha.
         if (ator.nivel() == NivelAcesso.OPERADOR) return;
+        // Data futura: a diária entra na conferência quando a data chegar (o pagamento já foi recusado em criar).
+        if (ficha.getData().isAfter(hoje())) return;
         if (paga && linha.formaPagamento() == null) {
             throw new RegraInvalidaException("Informe a forma usada para pagar a diária.");
         }
@@ -164,7 +172,7 @@ public class FichaService {
         var novoTurno = pedido.turno() == null ? ficha.getTurno() : pedido.turno();
         var dataAntiga = ficha.getData();
         var turnoAntigo = ficha.getTurno();
-        if (novaData.isAfter(java.time.LocalDate.now(PagamentoManobristaService.FUSO_NEGOCIO))) {
+        if (novaData.isAfter(hoje())) {
             throw new RegraInvalidaException("A nova data não pode estar no futuro.");
         }
         if (novaData.equals(dataAntiga) && novoTurno == turnoAntigo) {
@@ -374,6 +382,10 @@ public class FichaService {
 
     private Ficha buscar(Long id) {
         return fichas.findById(id).filter(ficha -> ficha.getSituacao() != SituacaoFicha.CANCELADA).orElseThrow(() -> new NaoEncontradoException("Ficha não encontrada."));
+    }
+
+    private static java.time.LocalDate hoje() {
+        return java.time.LocalDate.now(PagamentoManobristaService.FUSO_NEGOCIO);
     }
 
     private static String br(java.time.LocalDate d) {

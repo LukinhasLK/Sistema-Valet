@@ -172,4 +172,36 @@ class RevisaoFichasIntegracaoTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.mensagem").value(org.hamcrest.Matchers.containsString("diária ainda não reconhecida")));
     }
+
+    // ------------------------------------------------------------------ 3. ficha com data futura
+
+    @Test
+    void fichaFuturaComFaltaPagarSalvaSemReconhecerAgora() throws Exception {
+        String dono = login(DONO);
+        corte(hoje.minusYears(1));
+        long un = unidade(dono);
+        long a = manobrista(dono);
+        long f = criar("/api/fichas", ficha(hoje.plusDays(2), un, linha(a, false)), dono);
+        assertThat(equipeGravada(f)).containsExactly(a);
+        assertThat(diariasReconhecidas(f)).isZero();
+        // nem pendência nem pagamento agora: aparece na conferência quando a data chegar
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM pagamento_manobrista WHERE manobrista_id = :m").param("m", a)
+                .query(Long.class).single()).isZero();
+        jdbc.sql("UPDATE ficha SET data = :d WHERE id = :f").param("d", hoje).param("f", f).update();
+        String candidatos = mvc.perform(com(get("/api/pagamentos-manobristas/conferencia?unidadeId=" + un), dono))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(json.readTree(candidatos).get("itens").findValuesAsText("fichaId")).containsExactly(String.valueOf(f));
+    }
+
+    @Test
+    void fichaFuturaMarcadaComoPagaERecusadaSemSalvarNada() throws Exception {
+        String dono = login(DONO);
+        corte(hoje.minusYears(1));
+        long un = unidade(dono);
+        mvc.perform(com(post("/api/fichas"), dono).content(ficha(hoje.plusDays(1), un, linha(manobrista(dono), true))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.mensagem").value(
+                        "Não dá para registrar pagamento de ficha com data futura; salve como 'Falta pagar'."));
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM ficha WHERE unidade_id = :u").param("u", un).query(Long.class).single()).isZero();
+    }
 }
