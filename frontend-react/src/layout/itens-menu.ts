@@ -45,7 +45,7 @@ export const GRUPOS_MENU: GrupoMenu[] = [
     titulo: 'Equipe',
     itens: [
       { label: 'Manobristas', rota: '/app/manobristas', icone: 'manobristas', termos: 'equipe valet funcionários' },
-      { label: 'Pagamentos de Manobristas', rota: '/app/pagamentos-manobristas', icone: 'pagamentos', termos: 'diárias pix pendentes pagar' },
+      { label: 'Pagamentos', rota: '/app/pagamentos-manobristas', icone: 'pagamentos', termos: 'pagamentos de manobristas diárias pix pendentes pagar' },
     ],
   },
   {

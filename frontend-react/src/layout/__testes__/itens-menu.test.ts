@@ -19,6 +19,14 @@ describe('menu agrupado', () => {
     expect(rotas(null)).toEqual([]);
   });
 
+  it('usa rótulos curtos que cabem no menu lateral', () => {
+    const pagamentos = NAV_ITEMS.find((i) => i.rota === '/app/pagamentos-manobristas');
+    expect(pagamentos?.label).toBe('Pagamentos');
+    // A busca da paleta continua achando pelo nome completo.
+    expect(pagamentos?.termos).toContain('manobristas');
+    for (const item of NAV_ITEMS) expect(item.label.length).toBeLessThanOrEqual(18);
+  });
+
   it('encontra o grupo de uma rota, inclusive subrotas', () => {
     expect(grupoDaRota('/app/fichas/nova')?.id).toBe('operacao');
     expect(grupoDaRota('/app/perfil')).toBeUndefined();
