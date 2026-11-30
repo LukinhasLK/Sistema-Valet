@@ -123,7 +123,10 @@ function NovidadesNoTopo({ novidades, nivel, tituloId, aoNavegar }: { novidades:
       <ul className="painel__lista"><li>{item(primeira)}</li></ul>
       {resto.length > 0 && (
         <details className="painel__mais">
-          <summary>e mais {resto.length}</summary>
+          <summary>
+            <span className="painel__mais-texto">e mais {resto.length} {resto.length === 1 ? 'novidade' : 'novidades'}</span>
+            <Icone nome="abrir" tamanho={15} className="painel__mais-seta" />
+          </summary>
           <ul className="painel__lista">{resto.map((n) => <li key={n.id}>{item(n)}</li>)}</ul>
         </details>
       )}
@@ -310,6 +313,7 @@ export function PainelAtencao(props: Props) {
     if (!folha) document.addEventListener('pointerdown', aoClicar);
     return () => {
       document.removeEventListener('keydown', aoTeclar);
+      document.removeEventListener('keydown', aoTab);
       document.removeEventListener('pointerdown', aoClicar);
     };
   }, [aoFechar, botao, folha]);

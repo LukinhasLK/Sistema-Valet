@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type RefObject } from 'react';
 import { create } from 'zustand';
 import { useAuth } from '../estado/auth';
-import { api, ErroHttp } from './api';
+import { aoAlterarDados, api, ErroHttp } from './api';
 import { podeAcessar } from './permissoes';
 import { listarRascunhos, ResumoRascunho } from './rascunho-ficha';
 import { carregar, salvar } from './storage';
@@ -223,13 +223,25 @@ export const usePendenciasStore = create<EstadoPendencias>(() => VAZIO);
 
 let ultima = 0;
 let emAndamento: Promise<void> | null = null;
+/** Recarga forçada pedida enquanto outra busca estava no ar: roda logo depois dela (a resposta em voo pode ser de antes da ação). */
+let proxima: Promise<void> | null = null;
 
 export const pendenciasServico = {
-  /** Recarrega do servidor. Ignora chamadas a menos de 20 s da última (a não ser com `forcar`) e falhas. */
+  /**
+   * Recarrega do servidor. Ignora chamadas a menos de 20 s da última (a não ser com `forcar`) e falhas.
+   * Com `forcar` e uma busca já no ar, agenda outra para depois dela, em vez de reaproveitar uma resposta velha.
+   */
   atualizar(forcar = false): Promise<void> {
     const usuarioId = useAuth.getState().usuario?.id ?? null;
     if (usuarioId === null) return Promise.resolve();
-    if (emAndamento) return emAndamento;
+    if (emAndamento) {
+      if (!forcar) return emAndamento;
+      proxima ??= emAndamento.then(() => {
+        proxima = null;
+        return pendenciasServico.atualizar(true);
+      });
+      return proxima;
+    }
     if (!forcar && Date.now() - ultima < LIMITE_MS) return Promise.resolve();
     ultima = Date.now();
     emAndamento = api.get<PendenciaServidor[]>('/pendencias')
@@ -249,11 +261,39 @@ export const pendenciasServico = {
   reiniciar(): void {
     ultima = 0;
     emAndamento = null;
+    proxima = null;
+    clearTimeout(relogioRecarga);
+    relogioRecarga = undefined;
     usePendenciasStore.setState(VAZIO);
     usePainelStore.setState({ itens: [] });
     reiniciarChamadas();
   },
 };
+
+/* ------------------------------------------------------------------------- */
+/* Recarga depois de ações (ficha fechada, diária paga...)                    */
+/* ------------------------------------------------------------------------- */
+
+/** Espera curta depois da última alteração: várias chamadas seguidas (salvar + anexar) viram uma recarga só. */
+export const ESPERA_RECARGA_MS = 800;
+/** Alterações que não mexem em pendência nenhuma (ler aviso, login, push, revelar Pix). */
+const NAO_MUDA_PENDENCIA = /^\/(auth|notificacoes|push|dispositivos)\b|\/pix\/\d+\/revelar$/;
+
+let relogioRecarga: ReturnType<typeof setTimeout> | undefined;
+
+/** Agenda uma recarga forçada das pendências (uma só, mesmo com vários pedidos seguidos). */
+export function agendarRecargaPendencias(espera = ESPERA_RECARGA_MS): void {
+  clearTimeout(relogioRecarga);
+  relogioRecarga = setTimeout(() => {
+    relogioRecarga = undefined;
+    void pendenciasServico.atualizar(true);
+  }, espera);
+}
+
+/** Alteração bem-sucedida na API: as pendências podem ter mudado (a gaveta não pode mostrar aviso já resolvido). */
+export function recarregarAposAlteracao(caminho: string): void {
+  if (!NAO_MUDA_PENDENCIA.test(caminho)) agendarRecargaPendencias();
+}
 
 /* Alertas do painel inicial: publicados pelo Dashboard enquanto montado (para o período filtrado). */
 export const usePainelStore = create<{ itens: ItemPendencia[] }>(() => ({ itens: [] }));
@@ -434,6 +474,10 @@ export function usePendencias(rotaAtual: string): {
     if (usuarioId === null) return;
     void pendenciasServico.atualizar();
   }, [usuarioId, rotaAtual]);
+
+  // Depois de cada ação que deu certo (fechar ficha, pagar diária...), recarrega: nada de aviso já resolvido na gaveta.
+  // O relógio é único (módulo): os dois ajudantes montados (barra e celular) geram uma recarga só.
+  useEffect(() => (usuarioId === null ? undefined : aoAlterarDados(recarregarAposAlteracao)), [usuarioId]);
 
   // Rascunho mora no aparelho: relê ao voltar o foco e quando outra aba grava.
   useEffect(() => {

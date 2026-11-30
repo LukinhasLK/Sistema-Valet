@@ -77,3 +77,18 @@ describe('PainelAtencao: Avisos', () => {
     expect(screen.getByText(TEXTO_SEM_AVISOS)).toBeTruthy();
   });
 });
+
+describe('PainelAtencao: limpeza', () => {
+  it('ao desmontar, remove todos os ouvintes que ligou no documento (inclusive o do Tab)', () => {
+    const add = vi.spyOn(document, 'addEventListener');
+    const remove = vi.spyOn(document, 'removeEventListener');
+    const { unmount } = montar([]);
+    const ligados = add.mock.calls.filter(([tipo]) => tipo === 'keydown' || tipo === 'pointerdown').map(([tipo, fn]) => [tipo, fn]);
+    expect(ligados.length).toBeGreaterThanOrEqual(3);
+    unmount();
+    const desligados = remove.mock.calls.map(([tipo, fn]) => [tipo, fn]);
+    ligados.forEach((par) => expect(desligados).toContainEqual(par));
+    add.mockRestore();
+    remove.mockRestore();
+  });
+});

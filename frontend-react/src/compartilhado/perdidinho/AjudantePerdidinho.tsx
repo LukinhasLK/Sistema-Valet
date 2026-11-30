@@ -408,10 +408,11 @@ export function AjudantePerdidinho({ variante, aoMudarGaveta }: Props) {
     abrirAtual.current(pedidoAjuda.consulta);
   }, [pedidoAjuda]);
 
-  function fechar(devolverFoco = false) {
+  // Estável: o painel liga os ouvintes de teclado/clique com ela; recriada a cada render, eles seriam refeitos o tempo todo.
+  const fechar = useCallback((devolverFoco = false) => {
     setAberto(false);
     if (devolverFoco) requestAnimationFrame(() => botao.current?.focus({ preventScroll: true }));
-  }
+  }, []);
 
   if (!usuario) return null;
 

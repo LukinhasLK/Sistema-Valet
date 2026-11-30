@@ -2,7 +2,7 @@ import { act, waitFor } from '@testing-library/react';
 import { apiFalsa } from '../../testes/api-falsa';
 import { useAuth } from '../estado/auth';
 import {
-  decidirAceno, ehMadrugadaSP, humorDasPendencias, humorDoAjudante, INTERVALO_ACENO_MS, limparAlertasDoPainel, publicarAlertasDoPainel, usePainelStore, type ItemPendencia, montarItens, pendenciasServico, proximaMeiaNoiteSP, registrarAceno, registrarPresenca,
+  decidirAceno, ehMadrugadaSP, ESPERA_RECARGA_MS, recarregarAposAlteracao, humorDasPendencias, humorDoAjudante, INTERVALO_ACENO_MS, limparAlertasDoPainel, publicarAlertasDoPainel, usePainelStore, type ItemPendencia, montarItens, pendenciasServico, proximaMeiaNoiteSP, registrarAceno, registrarPresenca,
   reiniciarChamadasParaTeste, resumir, rotaDoRascunho, silencioServico, textoDaPendencia, usePendenciasStore, usePresenca,
   type PendenciaServidor,
 } from './pendencias';
@@ -214,6 +214,35 @@ describe('carregar do servidor', () => {
     useAuth.setState({ usuario: { id: 2, nome: 'Pedro', email: 'p@x.com', nivel: 'Gerente' }, token: 't' });
   });
   afterEach(() => useAuth.setState({ usuario: null, token: null }));
+
+  it('forçar com uma busca no ar faz outra depois dela (a resposta em voo pode ser de antes da ação)', async () => {
+    let quantidade = 2;
+    const pedidos = apiFalsa({ '/api/pendencias': () => ({ corpo: servidor({ id: 'prontas', tipo: 'prontas', quantidade }) }) });
+    const primeira = pendenciasServico.atualizar(true);
+    quantidade = 0; // a ficha foi fechada enquanto a primeira busca estava no ar
+    const segunda = pendenciasServico.atualizar(true);
+    const terceira = pendenciasServico.atualizar(true); // várias chamadas forçadas no ar viram uma só
+    await Promise.all([primeira, segunda, terceira]);
+    expect(pedidos).toHaveLength(2);
+    expect(usePendenciasStore.getState().itens[0].quantidade).toBe(0);
+  });
+
+  it('depois de uma alteração na API, recarrega sozinho (uma vez, mesmo com várias seguidas)', async () => {
+    vi.useFakeTimers();
+    try {
+      const pedidos = apiFalsa({ '/api/pendencias': { corpo: [] }, '/api/fichas/1/transicao': { corpo: {} }, '/api/notificacoes/1/leitura': { corpo: null } });
+      recarregarAposAlteracao('/fichas/1/transicao');
+      recarregarAposAlteracao('/fichas/1/transicao');
+      recarregarAposAlteracao('/notificacoes/1/leitura'); // ler aviso não mexe em pendência
+      await vi.advanceTimersByTimeAsync(ESPERA_RECARGA_MS + 10);
+      expect(pedidos.filter((p) => p.url.startsWith('/api/pendencias'))).toHaveLength(1);
+      recarregarAposAlteracao('/notificacoes/1/leitura');
+      await vi.advanceTimersByTimeAsync(ESPERA_RECARGA_MS + 10);
+      expect(pedidos.filter((p) => p.url.startsWith('/api/pendencias'))).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it('busca, respeita o limite de 20 s e deixa forçar', async () => {
     const pedidos = apiFalsa({ '/api/pendencias': { corpo: servidor({ id: 'prontas', tipo: 'prontas', quantidade: 2 }) } });

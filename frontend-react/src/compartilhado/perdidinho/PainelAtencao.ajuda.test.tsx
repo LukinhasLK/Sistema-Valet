@@ -55,7 +55,7 @@ describe('PainelAtencao: Novidades', () => {
     const secao = screen.getByRole('region', { name: 'Novidades' });
     expect(within(secao).getByText('Novo: primeira coisa.')).toBeTruthy();
     expect(within(secao).getByRole('link', { name: /Novo: primeira coisa/ }).getAttribute('href')).toBe('/app/fichas');
-    expect(within(secao).getByText('e mais 1')).toBeTruthy();
+    expect(within(secao).getByText('e mais 1 novidade')).toBeTruthy();
   });
   it('sem novidades, nada de seção', () => {
     montar({ novidades: [] });

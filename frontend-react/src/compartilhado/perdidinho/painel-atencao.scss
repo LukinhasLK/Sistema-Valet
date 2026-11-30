@@ -133,6 +133,16 @@ pf-painel-atencao {
   .painel__resposta-atalho { min-height: 44px; display: inline-flex; align-items: center; text-decoration: none; }
   .painel__mais {
     margin-top: 6px; font-size: 13px;
-    summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--pf-text-muted); &:focus-visible { outline: 2px solid var(--pf-blue); outline-offset: 2px; border-radius: 6px; } }
+    /* Parece clicável: cor de link, sublinhado e seta que gira ao abrir. */
+    summary {
+      min-height: 44px; display: inline-flex; align-items: center; gap: 4px; cursor: pointer;
+      list-style: none; color: var(--pf-blue); font-weight: 600;
+      &::-webkit-details-marker { display: none; }
+      &:hover .painel__mais-texto { text-decoration-thickness: 2px; }
+      &:focus-visible { outline: 2px solid var(--pf-blue); outline-offset: 2px; border-radius: 6px; }
+    }
+    .painel__mais-texto { text-decoration: underline; text-underline-offset: 3px; }
+    .painel__mais-seta { transition: transform var(--pf-dur-fast, 140ms) ease; }
+    &[open] .painel__mais-seta { transform: rotate(180deg); }
   }
 }
