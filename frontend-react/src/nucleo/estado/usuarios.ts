@@ -30,7 +30,7 @@ export const usuariosServico = {
   },
   /**
    * Devolve o acesso a um usuário desativado.
-   * Depende do back end: POST /api/usuarios/{id}/reativacao devolvendo o usuário (ainda não existe).
+   * POST /api/usuarios/{id}/reativacao devolve o usuário; 409 com `mensagem` quando já está ativo ou é login de sócio.
    */
   async reativar(id: number) {
     const salvo = await api.post<Usuario>(`${URL}/${id}/reativacao`);

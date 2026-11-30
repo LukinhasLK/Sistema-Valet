@@ -46,6 +46,25 @@ describe('Usuarios', () => {
     expect(screen.getByRole('button', { name: 'Desativar Carla' })).toBeTruthy();
   });
 
+  it('mostra no diálogo a recusa do servidor (409) ao reativar', async () => {
+    apiFalsa({ 'POST /api/usuarios/3/reativacao': { status: 409, corpo: { mensagem: 'Este usuário já está ativo.' } } });
+    abrirTela();
+    fireEvent.click(screen.getByRole('button', { name: 'Reativar Carla' }));
+    const dialogo = screen.getByRole('dialog', { name: 'Reativar Carla' });
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Reativar' }));
+    expect((await within(dialogo).findByRole('alert')).textContent).toBe('Este usuário já está ativo.');
+    expect(useUsuarios.getState().usuarios.find((u) => u.id === 3)?.ativo).toBe(false);
+  });
+
+  it('login de sócio desativado não oferece "Reativar" (o servidor recusa)', () => {
+    useAuth.setState({ usuario: dono });
+    useUsuarios.setState({ usuarios: [dono, { ...carla, nivel: 'Sócio' }] });
+    render(<MemoryRouter><Usuarios /></MemoryRouter>);
+    fireEvent.click(screen.getByLabelText('Incluir contas desativadas'));
+    expect(screen.queryByRole('button', { name: 'Reativar Carla' })).toBeNull();
+    expect(screen.getByText('Crie um novo login')).toBeTruthy();
+  });
+
   it('dois toques em salvar enviam uma vez só', () => {
     const salvar = vi.spyOn(usuariosServico, 'salvarUsuario').mockImplementation(() => new Promise<Usuario>(() => undefined));
     abrirTela();

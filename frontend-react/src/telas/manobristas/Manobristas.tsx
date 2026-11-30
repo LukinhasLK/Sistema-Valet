@@ -163,80 +163,82 @@ export default function Manobristas() {
           {filtroPeriodo.etiquetas}
         </BarraFiltros>
 
-        {linhas.length === 0 ? (
-          <EstadoVazio ilustracao="equipe" titulo="Nenhum manobrista cadastrado" texto="Cadastre a equipe para lançar custos nas fichas." />
-        ) : isMobile ? (
-          <div className="cards">
-            {paginacao.visiveis.map((m) => (
-              <article key={m.id} className="pf-card card-mano">
-                <span className="pf-avatar" style={{ background: m.cor }}>{m.inicial}</span>
-                <div className="card-mano__info">
-                  <p className="card-mano__nome">{m.nome}</p>
-                  {m.ativo === false && <span className="pf-badge pf-badge--gray">Inativo</span>}
-                  <p className="card-mano__meta">{m.diasNoMes} {m.diasNoMes === 1 ? 'dia' : 'dias'} em {periodo}</p>
-                </div>
-                <p className="card-mano__valor">{moeda(m.custoDiarias)}</p>
-                <div className="card-mano__acoes">
-                  <Link className="acao" to={fichasDe(m.id, mes, ano)} aria-label={`Ver fichas de ${m.nome}`}>Ver fichas</Link>
-                  {podeGerenciar && <button type="button" className="acao" onClick={() => abrir(m)} aria-label={`Editar ${m.nome}`}>Editar</button>}
-                  {podeGerenciar && m.ativo !== false && (
-                    <button type="button" className="acao acao--danger" onClick={() => setParaDesativar(m)} aria-label={`Desativar ${m.nome}`}>Desativar</button>
-                  )}
-                  {podeGerenciar && <button type="button" className="acao acao--danger" onClick={() => setParaExcluir(m)} aria-label={`Excluir ${m.nome}`}>Excluir</button>}
-                </div>
-              </article>
-            ))}
-          </div>
-        ) : (
-          <div className="pf-card tabela">
-            <div className="pf-table-wrap">
-              <table className="pf-table">
-                <thead>
-                  <tr>
-                    <th>Nome</th>
-                    {podeGerenciar && <><th>Telefone</th><th>CPF</th></>}
-                    <th className="num">Dias no mês</th>
-                    <th className="num">Custo registrado</th>
-                    <th className="actions">Ações</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {paginacao.visiveis.map((m) => (
-                    <tr key={m.id}>
-                      <td>
-                        <span className="celula-nome">
-                          <span className="pf-avatar" style={{ background: m.cor }}>{m.inicial}</span>
-                          {m.nome}
-                          {m.ativo === false && <span className="pf-badge pf-badge--gray">Inativo</span>}
-                        </span>
-                      </td>
-                      {podeGerenciar && <><td>{m.telefone || '—'}</td><td>{m.cpf || '—'}</td></>}
-                      <td className="num">{m.diasNoMes}</td>
-                      <td className="num">{moeda(m.custoDiarias)}</td>
-                      <td className="actions">
-                        <Link className="acao" to={fichasDe(m.id, mes, ano)} aria-label={`Ver fichas de ${m.nome}`}>Ver fichas</Link>
-                        {podeGerenciar && (
-                          <>
-                            <button type="button" className="acao" onClick={() => abrir(m)}>Editar</button>
-                            {m.ativo !== false && <button type="button" className="acao acao--danger" onClick={() => setParaDesativar(m)}>Desativar</button>}
-                            <button type="button" className="acao acao--danger" onClick={() => setParaExcluir(m)}>Excluir</button>
-                          </>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+        {/* Para onde o foco volta quando o botão que abriu um diálogo some (linha excluída, lista recarregada). */}
+        <div data-foco-retorno>
+          {linhas.length === 0 ? (
+            <EstadoVazio ilustracao="equipe" titulo="Nenhum manobrista cadastrado" texto="Cadastre a equipe para lançar custos nas fichas." />
+          ) : isMobile ? (
+            <div className="cards">
+              {paginacao.visiveis.map((m) => (
+                <article key={m.id} className="pf-card card-mano">
+                  <span className="pf-avatar" style={{ background: m.cor }}>{m.inicial}</span>
+                  <div className="card-mano__info">
+                    <p className="card-mano__nome">{m.nome}</p>
+                    {m.ativo === false && <span className="pf-badge pf-badge--gray">Inativo</span>}
+                    <p className="card-mano__meta">{m.diasNoMes} {m.diasNoMes === 1 ? 'dia' : 'dias'} em {periodo}</p>
+                  </div>
+                  <p className="card-mano__valor">{moeda(m.custoDiarias)}</p>
+                  <div className="card-mano__acoes">
+                    <Link className="acao" to={fichasDe(m.id, mes, ano)} aria-label={`Ver fichas de ${m.nome}`}>Ver fichas</Link>
+                    {podeGerenciar && <button type="button" className="acao" onClick={() => abrir(m)} aria-label={`Editar ${m.nome}`}>Editar</button>}
+                    {podeGerenciar && m.ativo !== false && (
+                      <button type="button" className="acao acao--danger" onClick={() => setParaDesativar(m)} aria-label={`Desativar ${m.nome}`}>Desativar</button>
+                    )}
+                    {podeGerenciar && <button type="button" className="acao acao--danger" onClick={() => setParaExcluir(m)} aria-label={`Excluir ${m.nome}`}>Excluir</button>}
+                  </div>
+                </article>
+              ))}
             </div>
-          </div>
-        )}
-        <Paginacao pagina={paginacao.pagina} paginas={paginacao.paginas} aoSelecionar={paginacao.setPagina} />
+          ) : (
+            <div className="pf-card tabela">
+              <div className="pf-table-wrap">
+                <table className="pf-table">
+                  <thead>
+                    <tr>
+                      <th>Nome</th>
+                      {podeGerenciar && <><th>Telefone</th><th>CPF</th></>}
+                      <th className="num">Dias no mês</th>
+                      <th className="num">Custo registrado</th>
+                      <th className="actions">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {paginacao.visiveis.map((m) => (
+                      <tr key={m.id}>
+                        <td>
+                          <span className="celula-nome">
+                            <span className="pf-avatar" style={{ background: m.cor }}>{m.inicial}</span>
+                            {m.nome}
+                            {m.ativo === false && <span className="pf-badge pf-badge--gray">Inativo</span>}
+                          </span>
+                        </td>
+                        {podeGerenciar && <><td>{m.telefone || '—'}</td><td>{m.cpf || '—'}</td></>}
+                        <td className="num">{m.diasNoMes}</td>
+                        <td className="num">{moeda(m.custoDiarias)}</td>
+                        <td className="actions">
+                          <Link className="acao" to={fichasDe(m.id, mes, ano)} aria-label={`Ver fichas de ${m.nome}`}>Ver fichas</Link>
+                          {podeGerenciar && (
+                            <>
+                              <button type="button" className="acao" onClick={() => abrir(m)}>Editar</button>
+                              {m.ativo !== false && <button type="button" className="acao acao--danger" onClick={() => setParaDesativar(m)}>Desativar</button>}
+                              <button type="button" className="acao acao--danger" onClick={() => setParaExcluir(m)}>Excluir</button>
+                            </>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+          <Paginacao pagina={paginacao.pagina} paginas={paginacao.paginas} aoSelecionar={paginacao.setPagina} />
+        </div>
       </div>
 
-      {/* TODO integrar: <Modal sujo={formularioSujo}> */}
       {formAberto && (
-        <Modal titulo={editando ? 'Editar manobrista' : 'Novo manobrista'} aoFechar={fecharFormulario}>
-          <form className="modal-form" onSubmit={salvar} noValidate data-sujo={formularioSujo || undefined}>
+        <Modal titulo={editando ? 'Editar manobrista' : 'Novo manobrista'} aoFechar={fecharFormulario} sujo={formularioSujo}>
+          <form className="modal-form" onSubmit={salvar} noValidate>
             <div className="pf-field">
               <label className="pf-label" htmlFor="m-nome">Nome</label>
               <input id="m-nome" type="text" {...f.campo('nome')} />

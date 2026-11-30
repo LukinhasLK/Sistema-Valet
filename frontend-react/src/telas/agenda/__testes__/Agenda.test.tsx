@@ -25,7 +25,7 @@ describe('Agenda', () => {
     fireEvent.click(screen.getByRole('button', { name: /Novo evento/ }));
     const botao = screen.getByRole('button', { name: 'Salvar evento' }) as HTMLButtonElement;
     expect(botao.disabled).toBe(false);
-    expect(screen.getByText('Valor contratado (R$) (opcional)')).toBeTruthy();
+    expect(screen.getByLabelText('Valor contratado (opcional)')).toBeTruthy();
 
     fireEvent.click(botao);
     expect(salvar).not.toHaveBeenCalled();

@@ -117,65 +117,67 @@ export default function Unidades() {
           </button>
         </CabecalhoPagina>
 
-        {unidades.length === 0 ? (
-          <EstadoVazio ilustracao="vaga" titulo="Nenhuma unidade cadastrada" texto="Cadastre a primeira unidade para começar a lançar fichas." />
-        ) : isMobile ? (
-          <div className="cards">
-            {unidades.map((u) => (
-              <article key={u.id} className="pf-card card-unidade">
-                <span className="card-unidade__icone"><Icone nome="local" tamanho={20} /></span>
-                <div className="card-unidade__info">
-                  <p className="card-unidade__nome">{u.nome}</p>
-                  {u.ativa === false && <span className="pf-badge pf-badge--gray">Inativa</span>}
-                  <p className="card-unidade__endereco">{u.endereco}</p>
-                  {u.telefone && <p className="card-unidade__tel">{u.telefone}</p>}
-                  <HistoricoAdministrativo tipo="unidades" id={u.id} nome={u.nome} />
-                </div>
-                <div className="card-unidade__acoes">
-                  <button type="button" className="card-unidade__editar" onClick={() => abrir(u)} aria-label={`Editar ${u.nome}`}>
-                    <Icone nome="editar" tamanho={18} />
-                  </button>
-                  {u.ativa !== false && (
-                    <button type="button" className="acao acao--danger" onClick={() => setParaDesativar(u)} aria-label={`Desativar ${u.nome}`}>Desativar</button>
-                  )}
-                  <button type="button" className="acao acao--danger" onClick={() => setParaExcluir(u)} aria-label={`Excluir ${u.nome}`}>Excluir</button>
-                </div>
-              </article>
-            ))}
-          </div>
-        ) : (
-          <div className="pf-card tabela">
-            <div className="pf-table-wrap">
-              <table className="pf-table">
-                <thead>
-                  <tr><th>Nome</th><th>Endereço</th><th>Telefone</th><th>Situação</th><th className="actions">Ações</th></tr>
-                </thead>
-                <tbody>
-                  {unidades.map((u) => (
-                    <tr key={u.id}>
-                      <td className="forte">{u.nome}</td>
-                      <td>{u.endereco || '—'}</td>
-                      <td>{u.telefone || '—'}</td>
-                      <td>{u.ativa === false ? 'Inativa' : 'Ativa'}</td>
-                      <td className="actions">
-                        <HistoricoAdministrativo tipo="unidades" id={u.id} nome={u.nome} />
-                        <button type="button" className="acao" onClick={() => abrir(u)}>Editar</button>
-                        {u.ativa !== false && <button type="button" className="acao acao--danger" onClick={() => setParaDesativar(u)}>Desativar</button>}
-                        <button type="button" className="acao acao--danger" onClick={() => setParaExcluir(u)}>Excluir</button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+        {/* Para onde o foco volta quando o botão que abriu um diálogo some (linha excluída, lista recarregada). */}
+        <div data-foco-retorno>
+          {unidades.length === 0 ? (
+            <EstadoVazio ilustracao="vaga" titulo="Nenhuma unidade cadastrada" texto="Cadastre a primeira unidade para começar a lançar fichas." />
+          ) : isMobile ? (
+            <div className="cards">
+              {unidades.map((u) => (
+                <article key={u.id} className="pf-card card-unidade">
+                  <span className="card-unidade__icone"><Icone nome="local" tamanho={20} /></span>
+                  <div className="card-unidade__info">
+                    <p className="card-unidade__nome">{u.nome}</p>
+                    {u.ativa === false && <span className="pf-badge pf-badge--gray">Inativa</span>}
+                    <p className="card-unidade__endereco">{u.endereco}</p>
+                    {u.telefone && <p className="card-unidade__tel">{u.telefone}</p>}
+                    <HistoricoAdministrativo tipo="unidades" id={u.id} nome={u.nome} />
+                  </div>
+                  <div className="card-unidade__acoes">
+                    <button type="button" className="card-unidade__editar" onClick={() => abrir(u)} aria-label={`Editar ${u.nome}`}>
+                      <Icone nome="editar" tamanho={18} />
+                    </button>
+                    {u.ativa !== false && (
+                      <button type="button" className="acao acao--danger" onClick={() => setParaDesativar(u)} aria-label={`Desativar ${u.nome}`}>Desativar</button>
+                    )}
+                    <button type="button" className="acao acao--danger" onClick={() => setParaExcluir(u)} aria-label={`Excluir ${u.nome}`}>Excluir</button>
+                  </div>
+                </article>
+              ))}
             </div>
-          </div>
-        )}
+          ) : (
+            <div className="pf-card tabela">
+              <div className="pf-table-wrap">
+                <table className="pf-table">
+                  <thead>
+                    <tr><th>Nome</th><th>Endereço</th><th>Telefone</th><th>Situação</th><th className="actions">Ações</th></tr>
+                  </thead>
+                  <tbody>
+                    {unidades.map((u) => (
+                      <tr key={u.id}>
+                        <td className="forte">{u.nome}</td>
+                        <td>{u.endereco || '—'}</td>
+                        <td>{u.telefone || '—'}</td>
+                        <td>{u.ativa === false ? 'Inativa' : 'Ativa'}</td>
+                        <td className="actions">
+                          <HistoricoAdministrativo tipo="unidades" id={u.id} nome={u.nome} />
+                          <button type="button" className="acao" onClick={() => abrir(u)}>Editar</button>
+                          {u.ativa !== false && <button type="button" className="acao acao--danger" onClick={() => setParaDesativar(u)}>Desativar</button>}
+                          <button type="button" className="acao acao--danger" onClick={() => setParaExcluir(u)}>Excluir</button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* TODO integrar: <Modal sujo={formularioSujo}> */}
       {formAberto && (
-        <Modal titulo={editando ? 'Editar unidade' : 'Nova unidade'} aoFechar={fecharFormulario}>
-          <form className="modal-form" onSubmit={salvar} noValidate data-sujo={formularioSujo || undefined}>
+        <Modal titulo={editando ? 'Editar unidade' : 'Nova unidade'} aoFechar={fecharFormulario} sujo={formularioSujo}>
+          <form className="modal-form" onSubmit={salvar} noValidate>
             <div className="pf-field">
               <label className="pf-label" htmlFor="u-nome">Nome</label>
               <input id="u-nome" type="text" {...f.campo('nome')} />

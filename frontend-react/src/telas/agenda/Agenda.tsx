@@ -24,6 +24,7 @@ import { AlvoDetalhe, DetalheAgenda } from './DetalheAgenda';
 import { FinanceiroEvento } from './FinanceiroEvento';
 import { EstadoVazio } from '../../compartilhado/EstadoVazio';
 import { CampoSelecao } from '../../compartilhado/CampoSelecao';
+import { CampoDinheiro } from '../../compartilhado/CampoDinheiro';
 import { faltasEscala, faltasEvento, focarCampo, Faltas } from './validacao-agenda';
 import './agenda.scss';
 
@@ -352,58 +353,61 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
           </>}
         </div>
 
-        {visao === 'calendario' ? (
-          <CalendarioAgenda tipo={tipo} unidade={unidade} versao={versao}
-            rotuloSituacao={(item) => ROTULOS[item.situacao]}
-            tituloDe={(item) => ('nome' in item ? item.nome : `${item.responsavel}${item.manobristaIds.length ? ` · ${item.manobristaIds.length} na equipe` : ''}`)}
-            aoAbrir={(item) => abrirDoItem(item as Evento | Escala)}
-            aoCriarNoDia={novoNoDia} />
-        ) : consulta.tipo === 'carregando' ? (
-          <p className="pf-card agenda-estado" role="status">Carregando agenda…</p>
-        ) : consulta.tipo === 'erro' ? (
-          <div className="pf-card agenda-estado">
-            <p className="pf-error" role="alert">{consulta.mensagem}</p>
-            <button type="button" className="pf-btn pf-btn--ghost" onClick={recarregar}>Tentar novamente</button>
-          </div>
-        ) : !itens.length ? (
-          <EstadoVazio ilustracao="calendario" titulo={tipo === 'eventos' ? 'Nenhum evento neste recorte' : 'Nenhuma escala neste recorte'} texto="Ajuste a unidade e as datas ou inclua um novo registro." />
-        ) : (
-          <div className="lista-agenda">
-            {tipo === 'eventos'
-              ? (itens as Evento[]).map((e) => (
-                <article key={e.id} className="pf-card agenda-item">
-                  <div><span className="pf-badge pf-badge--gray">{ROTULOS[e.situacao]}</span></div>
-                  <div><h2>{e.nome}</h2><p>{e.contratante} · {e.local}</p></div>
-                  <p>{e.unidadeId === null ? '—' : nomeUnidade(unidades, e.unidadeId)} · {quando(e.inicio)} a {quando(e.fim)}</p>
-                  <p>{e.veiculosPrevistos} veículos previstos · {e.equipePrevista} profissionais</p>
-                  {e.valorContratado != null && <p>Valor contratado: {moeda(e.valorContratado)}</p>}
-                  {e.despesasPrevistas != null && <p>Despesas previstas: {moeda(e.despesasPrevistas)}</p>}
-                  {e.valorContratado != null && e.despesasPrevistas != null && <p>Resultado previsto: {moeda(e.valorContratado - e.despesasPrevistas)}</p>}
-                  <footer>
-                    {e.id && <FinanceiroEvento id={e.id} nome={e.nome} />}
-                    <button type="button" className="pf-btn pf-btn--ghost" onClick={() => abrirDoItem(e)}>Ver detalhes</button>
-                  </footer>
-                </article>
-              ))
-              : (itens as Escala[]).map((s) => (
-                <article key={s.id} className="pf-card agenda-item">
-                  <div><span className="pf-badge pf-badge--gray">{ROTULOS[s.situacao]}</span></div>
-                  <div><h2>{s.unidadeId === null ? '—' : nomeUnidade(unidades, s.unidadeId)}</h2><p>Responsável: {s.responsavel}</p></div>
-                  <p>{quando(s.inicio)} a {quando(s.fim)}</p>
-                  <p>{s.manobristaIds.map((id) => nomeManobrista(manobristas, id)).join(', ')}</p>
-                  <footer><button type="button" className="pf-btn pf-btn--ghost" onClick={() => abrirDoItem(s)}>Ver detalhes</button></footer>
-                </article>
-              ))}
-          </div>
-        )}
+        {/* Para onde o foco volta quando o botão que abriu um diálogo some (linha excluída, lista recarregada). */}
+        <div data-foco-retorno>
+          {visao === 'calendario' ? (
+            <CalendarioAgenda tipo={tipo} unidade={unidade} versao={versao}
+              rotuloSituacao={(item) => ROTULOS[item.situacao]}
+              tituloDe={(item) => ('nome' in item ? item.nome : `${item.responsavel}${item.manobristaIds.length ? ` · ${item.manobristaIds.length} na equipe` : ''}`)}
+              aoAbrir={(item) => abrirDoItem(item as Evento | Escala)}
+              aoCriarNoDia={novoNoDia} />
+          ) : consulta.tipo === 'carregando' ? (
+            <p className="pf-card agenda-estado" role="status">Carregando agenda…</p>
+          ) : consulta.tipo === 'erro' ? (
+            <div className="pf-card agenda-estado">
+              <p className="pf-error" role="alert">{consulta.mensagem}</p>
+              <button type="button" className="pf-btn pf-btn--ghost" onClick={recarregar}>Tentar novamente</button>
+            </div>
+          ) : !itens.length ? (
+            <EstadoVazio ilustracao="calendario" titulo={tipo === 'eventos' ? 'Nenhum evento neste recorte' : 'Nenhuma escala neste recorte'} texto="Ajuste a unidade e as datas ou inclua um novo registro." />
+          ) : (
+            <div className="lista-agenda">
+              {tipo === 'eventos'
+                ? (itens as Evento[]).map((e) => (
+                  <article key={e.id} className="pf-card agenda-item">
+                    <div><span className="pf-badge pf-badge--gray">{ROTULOS[e.situacao]}</span></div>
+                    <div><h2>{e.nome}</h2><p>{e.contratante} · {e.local}</p></div>
+                    <p>{e.unidadeId === null ? '—' : nomeUnidade(unidades, e.unidadeId)} · {quando(e.inicio)} a {quando(e.fim)}</p>
+                    <p>{e.veiculosPrevistos} veículos previstos · {e.equipePrevista} profissionais</p>
+                    {e.valorContratado != null && <p>Valor contratado: {moeda(e.valorContratado)}</p>}
+                    {e.despesasPrevistas != null && <p>Despesas previstas: {moeda(e.despesasPrevistas)}</p>}
+                    {e.valorContratado != null && e.despesasPrevistas != null && <p>Resultado previsto: {moeda(e.valorContratado - e.despesasPrevistas)}</p>}
+                    <footer>
+                      {e.id && <FinanceiroEvento id={e.id} nome={e.nome} />}
+                      <button type="button" className="pf-btn pf-btn--ghost" onClick={() => abrirDoItem(e)}>Ver detalhes</button>
+                    </footer>
+                  </article>
+                ))
+                : (itens as Escala[]).map((s) => (
+                  <article key={s.id} className="pf-card agenda-item">
+                    <div><span className="pf-badge pf-badge--gray">{ROTULOS[s.situacao]}</span></div>
+                    <div><h2>{s.unidadeId === null ? '—' : nomeUnidade(unidades, s.unidadeId)}</h2><p>Responsável: {s.responsavel}</p></div>
+                    <p>{quando(s.inicio)} a {quando(s.fim)}</p>
+                    <p>{s.manobristaIds.map((id) => nomeManobrista(manobristas, id)).join(', ')}</p>
+                    <footer><button type="button" className="pf-btn pf-btn--ghost" onClick={() => abrirDoItem(s)}>Ver detalhes</button></footer>
+                  </article>
+                ))}
+            </div>
+          )}
 
-        {visao === 'lista' && (pagina > 0 || itens.length === TAMANHO_PAGINA) && (
-          <footer aria-label="Paginação">
-            <button type="button" className="pf-btn pf-btn--ghost" disabled={!pagina || consulta.tipo === 'carregando'} onClick={() => setPagina(pagina - 1)}>Anterior</button>
-            <span>Página {pagina + 1}</span>
-            <button type="button" className="pf-btn pf-btn--ghost" disabled={itens.length < TAMANHO_PAGINA || consulta.tipo === 'carregando'} onClick={() => setPagina(pagina + 1)}>Próxima</button>
-          </footer>
-        )}
+          {visao === 'lista' && (pagina > 0 || itens.length === TAMANHO_PAGINA) && (
+            <footer aria-label="Paginação">
+              <button type="button" className="pf-btn pf-btn--ghost" disabled={!pagina || consulta.tipo === 'carregando'} onClick={() => setPagina(pagina - 1)}>Anterior</button>
+              <span>Página {pagina + 1}</span>
+              <button type="button" className="pf-btn pf-btn--ghost" disabled={itens.length < TAMANHO_PAGINA || consulta.tipo === 'carregando'} onClick={() => setPagina(pagina + 1)}>Próxima</button>
+            </footer>
+          )}
+        </div>
       </div>
 
       {detalheVisivel && (
@@ -424,10 +428,9 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
           )} />
       )}
 
-      {/* TODO integrar: <Modal sujo={formularioSujo}> */}
       {ev && (
-        <Modal largo titulo={ev.id ? 'Editar evento' : 'Novo evento'} aoFechar={fecharEvento}>
-          <form onSubmit={(e) => salvar(e, ev)} noValidate data-sujo={formularioSujo || undefined}>
+        <Modal largo titulo={ev.id ? 'Editar evento' : 'Novo evento'} aoFechar={fecharEvento} sujo={formularioSujo}>
+          <form onSubmit={(e) => salvar(e, ev)} noValidate>
             <p className="secundario">Todos os campos são obrigatórios, menos os marcados como opcionais.</p>
             <div className="grade">
               <Campo id="ev-nome" rotulo="Nome" erro={campoEv.erro('nome')}>
@@ -474,14 +477,12 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
                 <input {...campoEv.marcar('equipe')} name="equipe" type="number" inputMode="numeric" min={0} step={1} required value={ev.equipePrevista ?? ''}
                   onChange={(e) => alterarEvento({ equipePrevista: numeroOuNulo(e.target.value) as number })} />
               </Campo>
-              <Campo id="ev-valor" rotulo="Valor contratado (R$) (opcional)" erro={campoEv.erro('valor')}>
-                <input {...campoEv.marcar('valor')} name="valor" type="number" inputMode="decimal" min={0} step={0.01} value={ev.valorContratado ?? ''}
-                  onChange={(e) => alterarEvento({ valorContratado: numeroOuNulo(e.target.value) })} />
-              </Campo>
-              <Campo id="ev-despesas" rotulo="Despesas previstas (R$) (opcional)" erro={campoEv.erro('despesas')}>
-                <input {...campoEv.marcar('despesas')} name="despesas" type="number" inputMode="decimal" min={0} step={0.01} value={ev.despesasPrevistas ?? ''}
-                  onChange={(e) => alterarEvento({ despesasPrevistas: numeroOuNulo(e.target.value) })} />
-              </Campo>
+              <CampoDinheiro id="ev-valor" name="valor" rotulo="Valor contratado (opcional)" erro={campoEv.erro('valor')}
+                valor={ev.valorContratado == null ? '' : String(ev.valorContratado)}
+                aoMudar={(t) => alterarEvento({ valorContratado: t === '' ? null : Number(t) })} />
+              <CampoDinheiro id="ev-despesas" name="despesas" rotulo="Despesas previstas (opcional)" erro={campoEv.erro('despesas')}
+                valor={ev.despesasPrevistas == null ? '' : String(ev.despesasPrevistas)}
+                aoMudar={(t) => alterarEvento({ despesasPrevistas: t === '' ? null : Number(t) })} />
             </div>
             <p className="secundario">Use o horário de São Paulo. Valores informados aqui servem ao planejamento do evento.</p>
             <Campo id="ev-observacoes" rotulo="Observações (opcional)">
@@ -496,10 +497,9 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
         </Modal>
       )}
 
-      {/* TODO integrar: <Modal sujo={formularioSujo}> */}
       {es && (
-        <Modal largo titulo={es.id ? 'Editar escala' : 'Nova escala'} aoFechar={fecharEscala}>
-          <form onSubmit={(e) => salvar(e, es)} noValidate data-sujo={formularioSujo || undefined}>
+        <Modal largo titulo={es.id ? 'Editar escala' : 'Nova escala'} aoFechar={fecharEscala} sujo={formularioSujo}>
+          <form onSubmit={(e) => salvar(e, es)} noValidate>
             <p className="secundario">Todos os campos são obrigatórios, menos os marcados como opcionais.</p>
             <div className="grade">
               <Campo id="es-unidade" rotulo="Unidade" erro={campoEs.erro('unidade')}>

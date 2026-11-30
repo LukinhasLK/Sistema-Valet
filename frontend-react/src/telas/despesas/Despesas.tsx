@@ -1,6 +1,7 @@
 import { FormEvent, useMemo, useRef, useState } from 'react';
 import { CabecalhoPagina } from '../../compartilhado/CabecalhoPagina';
 import { Calendario } from '../../compartilhado/Calendario';
+import { CampoDinheiro } from '../../compartilhado/CampoDinheiro';
 import { dataBr, dataHora, moeda } from '../../compartilhado/formatos';
 import { Icone } from '../../compartilhado/Icone';
 import { Modal } from '../../compartilhado/Modal';
@@ -191,70 +192,72 @@ export default function Despesas() {
           <span className="resumo-barra__total">{verCanceladas ? 'Valor dos registros cancelados:' : 'Total:'} <strong>{moeda(total)}</strong></span>
         </div>
 
-        {despesas.length === 0 ? (
-          verCanceladas ? (
-            <EstadoVazio ilustracao="busca" titulo="Nenhuma despesa cancelada neste período" texto="As despesas canceladas aparecem aqui, com o histórico preservado.">
-              <button type="button" className="pf-btn pf-btn--ghost" onClick={() => setVerCanceladas(false)}>Ver despesas ativas</button>
-            </EstadoVazio>
-          ) : (
-            <EstadoVazio ilustracao="busca" titulo="Nenhuma despesa neste período" texto="Ajuste os filtros ou registre uma nova despesa.">
-              <button type="button" className="pf-btn pf-btn--primary" onClick={() => abrirForm()}>
-                <Icone nome="plus" tamanho={17} />
-                Nova despesa
-              </button>
-            </EstadoVazio>
-          )
-        ) : isMobile ? (
-          <div className="cards">
-            {paginacao.visiveis.map((d) => (
-              <article key={d.id} className="pf-card card-despesa">
-                <div className="card-despesa__info">
-                  <span className={classe(d.categoria)}>{d.categoria}</span>
-                  <button type="button" className="acao card-despesa__desc" onClick={() => abrirDetalhe(d)}>{d.descricao}</button>
-                  <p className="card-despesa__meta">{nomeUnidade(unidades, d.unidadeId)} · {dataBr(d.data)}</p>
-                </div>
-                <p className="card-despesa__valor">{moeda(d.valor)}</p>
-              </article>
-            ))}
-          </div>
-        ) : (
-          <div className="pf-card tabela">
-            <div className="pf-table-wrap">
-              <table className="pf-table">
-                <thead>
-                  <tr><th>Data</th><th>Unidade</th><th>Categoria</th><th>Descrição</th><th className="num">Valor</th><th className="actions">Ações</th></tr>
-                </thead>
-                <tbody>
-                  {paginacao.visiveis.map((d) => (
-                    <tr key={d.id}>
-                      <td>{dataBr(d.data)}</td>
-                      <td>{nomeUnidade(unidades, d.unidadeId)}</td>
-                      <td><span className={classe(d.categoria)}>{d.categoria}</span></td>
-                      <td>{d.descricao}</td>
-                      <td className="num">{moeda(d.valor)}</td>
-                      <td className="actions">
-                        <button type="button" className="acao" onClick={() => abrirDetalhe(d)}>Ver</button>
-                        {!d.cancelada && (
-                          <>
-                            <button type="button" className="acao" onClick={() => abrirForm(d)}>Editar</button>
-                            <button type="button" className="acao acao--danger" onClick={() => abrirCancelamento(d)}>Cancelar</button>
-                          </>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+        {/* Para onde o foco volta quando o botão que abriu um diálogo some (linha excluída, lista recarregada). */}
+        <div data-foco-retorno>
+          {despesas.length === 0 ? (
+            verCanceladas ? (
+              <EstadoVazio ilustracao="busca" titulo="Nenhuma despesa cancelada neste período" texto="As despesas canceladas aparecem aqui, com o histórico preservado.">
+                <button type="button" className="pf-btn pf-btn--ghost" onClick={() => setVerCanceladas(false)}>Ver despesas ativas</button>
+              </EstadoVazio>
+            ) : (
+              <EstadoVazio ilustracao="busca" titulo="Nenhuma despesa neste período" texto="Ajuste os filtros ou registre uma nova despesa.">
+                <button type="button" className="pf-btn pf-btn--primary" onClick={() => abrirForm()}>
+                  <Icone nome="plus" tamanho={17} />
+                  Nova despesa
+                </button>
+              </EstadoVazio>
+            )
+          ) : isMobile ? (
+            <div className="cards">
+              {paginacao.visiveis.map((d) => (
+                <article key={d.id} className="pf-card card-despesa">
+                  <div className="card-despesa__info">
+                    <span className={classe(d.categoria)}>{d.categoria}</span>
+                    <button type="button" className="acao card-despesa__desc" onClick={() => abrirDetalhe(d)}>{d.descricao}</button>
+                    <p className="card-despesa__meta">{nomeUnidade(unidades, d.unidadeId)} · {dataBr(d.data)}</p>
+                  </div>
+                  <p className="card-despesa__valor">{moeda(d.valor)}</p>
+                </article>
+              ))}
             </div>
-          </div>
-        )}
-        <Paginacao pagina={paginacao.pagina} paginas={paginacao.paginas} aoSelecionar={paginacao.setPagina} />
+          ) : (
+            <div className="pf-card tabela">
+              <div className="pf-table-wrap">
+                <table className="pf-table">
+                  <thead>
+                    <tr><th>Data</th><th>Unidade</th><th>Categoria</th><th>Descrição</th><th className="num">Valor</th><th className="actions">Ações</th></tr>
+                  </thead>
+                  <tbody>
+                    {paginacao.visiveis.map((d) => (
+                      <tr key={d.id}>
+                        <td>{dataBr(d.data)}</td>
+                        <td>{nomeUnidade(unidades, d.unidadeId)}</td>
+                        <td><span className={classe(d.categoria)}>{d.categoria}</span></td>
+                        <td>{d.descricao}</td>
+                        <td className="num">{moeda(d.valor)}</td>
+                        <td className="actions">
+                          <button type="button" className="acao" onClick={() => abrirDetalhe(d)}>Ver</button>
+                          {!d.cancelada && (
+                            <>
+                              <button type="button" className="acao" onClick={() => abrirForm(d)}>Editar</button>
+                              <button type="button" className="acao acao--danger" onClick={() => abrirCancelamento(d)}>Cancelar</button>
+                            </>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+          <Paginacao pagina={paginacao.pagina} paginas={paginacao.paginas} aoSelecionar={paginacao.setPagina} />
+        </div>
       </div>
 
-      {/* TODO integrar: <Modal sujo={formularioSujo}> */}
       {formAberto && (
-        <Modal titulo={emEdicao ? 'Editar despesa' : 'Nova despesa'} aoFechar={fecharFormulario}>
-          <form className="modal-form" onSubmit={salvar} noValidate data-sujo={formularioSujo || undefined}>
+        <Modal titulo={emEdicao ? 'Editar despesa' : 'Nova despesa'} aoFechar={fecharFormulario} sujo={formularioSujo}>
+          <form className="modal-form" onSubmit={salvar} noValidate>
             <div className="modal-form__par">
               <div className="pf-field">
                 <label className="pf-label" htmlFor="d-data">Data</label>
@@ -281,11 +284,9 @@ export default function Despesas() {
               <input id="d-descricao" type="text" placeholder="Ex.: aluguel do terreno" {...f.campo('descricao')} />
               {f.invalido('descricao') && <span className="pf-error">Descreva a despesa.</span>}
             </div>
-            <div className="pf-field">
-              <label className="pf-label" htmlFor="d-valor">Valor (R$)</label>
-              <input id="d-valor" min={0} step={0.01} inputMode="decimal" placeholder="0,00" {...f.numero('valor')} />
-              {f.invalido('valor') && <span className="pf-error">Informe um valor maior que zero.</span>}
-            </div>
+            <CampoDinheiro id="d-valor" name="valor" rotulo="Valor" valor={f.valores.valor == null ? '' : String(f.valores.valor)}
+              aoMudar={(t) => f.definir('valor', t === '' ? null : Number(t))} aoSair={() => f.tocar('valor')}
+              erro={f.invalido('valor') ? 'Informe um valor maior que zero.' : undefined} />
             <div className="modal-form__acoes">
               <button type="button" className="pf-btn pf-btn--ghost" disabled={salvando} onClick={fecharFormulario}>Cancelar</button>
               <button type="submit" className="pf-btn pf-btn--primary" disabled={salvando} aria-busy={salvando || undefined}>
@@ -331,9 +332,8 @@ export default function Despesas() {
         </Modal>
       )}
 
-      {/* TODO integrar: <Modal sujo={!!motivoCancelamento.trim()}> (motivo já digitado) */}
       {paraCancelar && (
-        <Modal titulo="Cancelar despesa" aoFechar={() => setParaCancelar(null)}>
+        <Modal titulo="Cancelar despesa" sujo={!!motivoCancelamento.trim()} aoFechar={() => setParaCancelar(null)}>
           <p>“{paraCancelar.descricao}” deixará de compor o resultado do período. O histórico será preservado.</p>
           <div className="pf-field">
             <label className="pf-label" htmlFor="d-motivo">Motivo</label>
