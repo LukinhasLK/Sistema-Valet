@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CalendarioAgenda } from './CalendarioAgenda';
 import { AgendaGoogleBotao } from '../../compartilhado/AgendaGoogle';
@@ -24,6 +24,7 @@ import { AlvoDetalhe, DetalheAgenda } from './DetalheAgenda';
 import { FinanceiroEvento } from './FinanceiroEvento';
 import { EstadoVazio } from '../../compartilhado/EstadoVazio';
 import { CampoSelecao } from '../../compartilhado/CampoSelecao';
+import { faltasEscala, faltasEvento, focarCampo, Faltas } from './validacao-agenda';
 import './agenda.scss';
 
 const STATUS_EVENTO: SituacaoEvento[] = ['PLANEJADO', 'CONFIRMADO', 'REALIZADO', 'CANCELADO'];
@@ -40,6 +41,30 @@ const digitando = (alvo: EventTarget | null) => !!(alvo as HTMLElement | null)?.
 
 const quando = (valor: string) => dataHora(valor, 'dd/MM/yyyy HH:mm');
 const numeroOuNulo = (texto: string) => (texto === '' ? null : Number(texto));
+
+/** Campo com rótulo e a mensagem do que falta logo abaixo (ligada ao campo por aria-describedby). */
+function Campo({ id, rotulo, erro, children }: { id: string; rotulo: string; erro?: string; children: ReactNode }) {
+  return (
+    <div className="pf-field">
+      <label className="pf-label" htmlFor={id}>{rotulo}</label>
+      {children}
+      {erro && <span id={`${id}-erro`} className="pf-error">{erro}</span>}
+    </div>
+  );
+}
+
+/** Mensagens visíveis (só depois de tentar salvar) e atributos de acessibilidade de cada campo. */
+function usarFaltas(faltas: Faltas, mostrar: boolean, prefixo: string) {
+  const mapa = new Map(mostrar ? faltas : []);
+  const erro = (campo: string) => mapa.get(campo);
+  const marcar = (campo: string, base = 'pf-input') => ({
+    id: `${prefixo}-${campo}`,
+    className: erro(campo) ? `${base} ng-invalid ng-touched` : base,
+    'aria-invalid': erro(campo) ? true : undefined,
+    'aria-describedby': erro(campo) ? `${prefixo}-${campo}-erro` : undefined,
+  });
+  return { erro, marcar };
+}
 
 /** Eventos e escalas usam a mesma tela; `tipo` vem da rota. */
 export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escalas' }) {
@@ -68,6 +93,12 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
   const [eventoEditado, setEventoEditado] = useState<Evento | null>(null);
   const [escalaEditada, setEscalaEditada] = useState<Escala | null>(null);
   const [salvando, setSalvando] = useState(false);
+  /** Depois do primeiro "Salvar" com falta, cada campo obrigatório vazio mostra a sua mensagem. */
+  const [mostrarFaltas, setMostrarFaltas] = useState(false);
+  /** Barra o segundo toque antes do novo render (o estado sozinho chega atrasado). */
+  const salvandoRef = useRef(false);
+  /** Evento ou escala como estava ao abrir o formulário (para saber se algo foi digitado). */
+  const [original, setOriginal] = useState('');
   const [erroForm, setErroForm] = useState('');
   const [historico, setHistorico] = useState<AlteracaoEscala[] | null>(null);
   const [carregandoHistorico, setCarregandoHistorico] = useState(false);
@@ -99,14 +130,19 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
     return ativas.find((u) => u.id === unidade)?.id ?? (ativas.length === 1 ? ativas[0].id : null);
   }
 
-  function abrirEvento(valor?: Evento) {
+  /** `dia`: "Novo evento neste dia" já abre com o horário preenchido (não conta como digitado). */
+  function abrirEvento(valor?: Evento, dia?: string) {
     setErroForm('');
+    setMostrarFaltas(false);
     setFimManual(!!valor);
-    setEventoEditado(valor ? aparar(valor) : {
+    const evento: Evento = valor ? aparar(valor) : {
       unidadeId: unidadeInicial(), inicio: '', fim: '', nome: '', contratante: '', local: '', responsavel: '',
       situacao: 'PLANEJADO', veiculosPrevistos: 0, capacidade: 0, equipePrevista: 0,
       valorContratado: null, despesasPrevistas: null, observacoes: '',
-    });
+      ...(dia ? { inicio: `${dia}T08:00`, fim: somarHoras(`${dia}T08:00`, HORAS_FIM_EVENTO) } : {}),
+    };
+    setOriginal(JSON.stringify(evento));
+    setEventoEditado(evento);
   }
 
   async function buscarEventos(escala: Escala) {
@@ -129,15 +165,18 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
     }
   }
 
-  function abrirEscala(valor?: Escala) {
+  function abrirEscala(valor?: Escala, dia?: string) {
     setErroForm('');
+    setMostrarFaltas(false);
     setHistorico(null);
     setErroHistorico('');
     setFimManual(!!valor);
     const escala: Escala = valor ? aparar(valor) : {
       unidadeId: unidadeInicial(), eventoId: null, inicio: '', fim: '', responsavel: '', situacao: 'PLANEJADA',
       observacoes: '', manobristaIds: [],
+      ...(dia ? { inicio: `${dia}T08:00`, fim: somarHoras(`${dia}T08:00`, HORAS_FIM_ESCALA) } : {}),
     };
+    setOriginal(JSON.stringify(escala));
     escalaAtual.current = escala;
     setEscalaEditada(escala);
     void buscarEventos(escala);
@@ -145,17 +184,8 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
 
   /** "Novo evento/escala neste dia": abre o formulário com o dia já preenchido. */
   function novoNoDia(dia: string) {
-    if (tipo === 'eventos') {
-      abrirEvento();
-      setEventoEditado((e) => e && { ...e, inicio: `${dia}T08:00`, fim: somarHoras(`${dia}T08:00`, HORAS_FIM_EVENTO) });
-    } else {
-      abrirEscala();
-      setEscalaEditada((e) => {
-        const escala = e && { ...e, inicio: `${dia}T08:00`, fim: somarHoras(`${dia}T08:00`, HORAS_FIM_ESCALA) };
-        escalaAtual.current = escala;
-        return escala;
-      });
-    }
+    if (tipo === 'eventos') abrirEvento(undefined, dia);
+    else abrirEscala(undefined, dia);
   }
 
   function trocarUnidadeDaEscala(unidadeId: number | null) {
@@ -227,16 +257,18 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
 
   async function salvar(evento: FormEvent, valor: Evento | Escala) {
     evento.preventDefault();
-    if (salvando) return;
+    if (salvandoRef.current) return;
     setErroForm('');
-    if (!dataHoraValida(valor.inicio) || !dataHoraValida(valor.fim) || valor.inicio >= valor.fim) {
-      setErroForm('Informe um horário de término posterior ao início.');
+    const ehEscala = 'manobristaIds' in valor;
+    const faltas = ehEscala ? faltasEscala(valor) : faltasEvento(valor);
+    if (faltas.length) {
+      // Botão sempre ativo: ao tocar com falta, cada campo diz o que precisa e o foco vai ao primeiro.
+      setMostrarFaltas(true);
+      setErroForm(faltas.length === 1 ? 'Falta 1 informação: veja o campo destacado.' : `Faltam ${faltas.length} informações: veja os campos destacados.`);
+      focarCampo(`${ehEscala ? 'es' : 'ev'}-${faltas[0][0]}`);
       return;
     }
-    if ('manobristaIds' in valor && !valor.manobristaIds.length) {
-      setErroForm('Selecione pelo menos um profissional.');
-      return;
-    }
+    salvandoRef.current = true;
     setSalvando(true);
     try {
       if ('manobristaIds' in valor) {
@@ -256,16 +288,14 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
       setErroForm(mensagemDeErro(e));
       reagir('erroAoSalvar');
     } finally {
+      salvandoRef.current = false;
       setSalvando(false);
     }
   }
 
   const ev = eventoEditado;
   const alterarEvento = (mudanca: Partial<Evento>) => setEventoEditado((atual) => (atual ? { ...atual, ...mudanca } : atual));
-  const eventoValido = !!ev && !!ev.nome && !!ev.contratante && !!ev.local && ev.unidadeId !== null && dataHoraValida(ev.inicio) && dataHoraValida(ev.fim) && ev.inicio < ev.fim
-    && !!ev.responsavel && !!ev.situacao && ev.veiculosPrevistos !== null && ev.veiculosPrevistos >= 0
-    && ev.capacidade !== null && ev.capacidade >= 0 && ev.equipePrevista !== null && ev.equipePrevista >= 0
-    && (ev.valorContratado === null || ev.valorContratado >= 0) && (ev.despesasPrevistas === null || ev.despesasPrevistas >= 0);
+  const campoEv = usarFaltas(ev ? faltasEvento(ev) : [], mostrarFaltas, 'ev');
 
   const mudarInicioEvento = (inicio: string) => alterarEvento({ inicio, ...(!fimManual && dataHoraValida(inicio) ? { fim: somarHoras(inicio, HORAS_FIM_EVENTO) } : {}) });
   const mudarFimEvento = (fim: string) => { setFimManual(true); alterarEvento({ fim }); };
@@ -278,7 +308,11 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
   });
   const mudarInicioEscala = (inicio: string) => alterarEscala({ inicio, ...(!fimManual && dataHoraValida(inicio) ? { fim: somarHoras(inicio, HORAS_FIM_ESCALA) } : {}) });
   const mudarFimEscala = (fim: string) => { setFimManual(true); alterarEscala({ fim }); };
-  const escalaValida = !!es && es.unidadeId !== null && dataHoraValida(es.inicio) && dataHoraValida(es.fim) && es.inicio < es.fim && !!es.responsavel && !!es.situacao;
+  const campoEs = usarFaltas(es ? faltasEscala(es) : [], mostrarFaltas, 'es');
+  /** Algo foi digitado desde que o formulário abriu (para perguntar antes de descartar). */
+  const formularioSujo = !!(ev ?? es) && JSON.stringify(ev ?? es) !== original;
+  const fecharEvento = () => { if (!salvandoRef.current) setEventoEditado(null); };
+  const fecharEscala = () => { if (!salvandoRef.current) setEscalaEditada(null); };
 
   return (
     <pf-agenda>
@@ -390,99 +424,120 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
           )} />
       )}
 
+      {/* TODO integrar: <Modal sujo={formularioSujo}> */}
       {ev && (
-        <Modal largo titulo={ev.id ? 'Editar evento' : 'Novo evento'} aoFechar={() => setEventoEditado(null)}>
-          <form onSubmit={(e) => (eventoValido ? salvar(e, ev) : e.preventDefault())}>
+        <Modal largo titulo={ev.id ? 'Editar evento' : 'Novo evento'} aoFechar={fecharEvento}>
+          <form onSubmit={(e) => salvar(e, ev)} noValidate data-sujo={formularioSujo || undefined}>
+            <p className="secundario">Todos os campos são obrigatórios, menos os marcados como opcionais.</p>
             <div className="grade">
-              <label className="pf-field"><span className="pf-label">Nome</span>
-                <input className="pf-input" name="nome" required maxLength={120} value={ev.nome} onChange={(e) => alterarEvento({ nome: e.target.value })} /></label>
-              <label className="pf-field"><span className="pf-label">Contratante</span>
-                <input className="pf-input" name="contratante" required maxLength={120} value={ev.contratante} onChange={(e) => alterarEvento({ contratante: e.target.value })} /></label>
-              <label className="pf-field"><span className="pf-label">Local</span>
-                <input className="pf-input" name="local" required maxLength={200} value={ev.local} onChange={(e) => alterarEvento({ local: e.target.value })} /></label>
-              <label className="pf-field"><span className="pf-label">Unidade responsável</span>
-                <CampoSelecao className="pf-select" name="unidade" required value={ev.unidadeId ?? ''} onChange={(e) => alterarEvento({ unidadeId: numeroOuNulo(e.target.value) })}>
+              <Campo id="ev-nome" rotulo="Nome" erro={campoEv.erro('nome')}>
+                <input {...campoEv.marcar('nome')} name="nome" required maxLength={120} value={ev.nome} onChange={(e) => alterarEvento({ nome: e.target.value })} />
+              </Campo>
+              <Campo id="ev-contratante" rotulo="Contratante" erro={campoEv.erro('contratante')}>
+                <input {...campoEv.marcar('contratante')} name="contratante" required maxLength={120} value={ev.contratante} onChange={(e) => alterarEvento({ contratante: e.target.value })} />
+              </Campo>
+              <Campo id="ev-local" rotulo="Local" erro={campoEv.erro('local')}>
+                <input {...campoEv.marcar('local')} name="local" required maxLength={200} value={ev.local} onChange={(e) => alterarEvento({ local: e.target.value })} />
+              </Campo>
+              <Campo id="ev-unidade" rotulo="Unidade responsável" erro={campoEv.erro('unidade')}>
+                <CampoSelecao {...campoEv.marcar('unidade', 'pf-select')} name="unidade" required value={ev.unidadeId ?? ''} onChange={(e) => alterarEvento({ unidadeId: numeroOuNulo(e.target.value) })}>
                   <option value="" disabled>Selecione</option>
                   {unidades.map((u) => <option key={u.id} value={u.id} disabled={u.ativa === false && u.id !== ev.unidadeId}>{u.nome}</option>)}
                 </CampoSelecao>
-              </label>
+              </Campo>
             </div>
             <div className="datas">
-              <SeletorDataHora rotulo="Início" name="inicio" obrigatorio valor={ev.inicio} aoMudar={mudarInicioEvento} />
-              <SeletorDataHora rotulo="Fim" name="fim" obrigatorio valor={ev.fim} aoMudar={mudarFimEvento}
-                referenciaInicio={ev.inicio} sugerido={!fimManual} horasSugeridas={HORAS_FIM_EVENTO} />
+              <SeletorDataHora id="ev-inicio" rotulo="Início" name="inicio" obrigatorio valor={ev.inicio} aoMudar={mudarInicioEvento}
+                invalido={!!campoEv.erro('inicio')} mensagem={campoEv.erro('inicio')} />
+              <SeletorDataHora id="ev-fim" rotulo="Fim" name="fim" obrigatorio valor={ev.fim} aoMudar={mudarFimEvento}
+                referenciaInicio={ev.inicio} sugerido={!fimManual} horasSugeridas={HORAS_FIM_EVENTO}
+                invalido={!!campoEv.erro('fim')} mensagem={campoEv.erro('fim')} />
             </div>
             <div className="grade">
-              <label className="pf-field"><span className="pf-label">Responsável</span>
-                <input className="pf-input" name="responsavel" required maxLength={100} value={ev.responsavel} onChange={(e) => alterarEvento({ responsavel: e.target.value })} /></label>
-              <label className="pf-field"><span className="pf-label">Situação</span>
-                <CampoSelecao className="pf-select" name="situacao" required value={ev.situacao} onChange={(e) => alterarEvento({ situacao: e.target.value as SituacaoEvento })}>
+              <Campo id="ev-responsavel" rotulo="Responsável" erro={campoEv.erro('responsavel')}>
+                <input {...campoEv.marcar('responsavel')} name="responsavel" required maxLength={100} value={ev.responsavel} onChange={(e) => alterarEvento({ responsavel: e.target.value })} />
+              </Campo>
+              <Campo id="ev-situacao" rotulo="Situação" erro={campoEv.erro('situacao')}>
+                <CampoSelecao {...campoEv.marcar('situacao', 'pf-select')} name="situacao" required value={ev.situacao} onChange={(e) => alterarEvento({ situacao: e.target.value as SituacaoEvento })}>
                   {STATUS_EVENTO.map((s) => <option key={s} value={s}>{ROTULOS[s]}</option>)}
                 </CampoSelecao>
-              </label>
-              <label className="pf-field"><span className="pf-label">Veículos previstos</span>
-                <input className="pf-input" name="veiculos" type="number" min={0} step={1} required value={ev.veiculosPrevistos ?? ''}
-                  onChange={(e) => alterarEvento({ veiculosPrevistos: numeroOuNulo(e.target.value) as number })} /></label>
-              <label className="pf-field"><span className="pf-label">Capacidade</span>
-                <input className="pf-input" name="capacidade" type="number" min={0} step={1} required value={ev.capacidade ?? ''}
-                  onChange={(e) => alterarEvento({ capacidade: numeroOuNulo(e.target.value) as number })} /></label>
-              <label className="pf-field"><span className="pf-label">Equipe prevista</span>
-                <input className="pf-input" name="equipe" type="number" min={0} step={1} required value={ev.equipePrevista ?? ''}
-                  onChange={(e) => alterarEvento({ equipePrevista: numeroOuNulo(e.target.value) as number })} /></label>
-              <label className="pf-field"><span className="pf-label">Valor contratado (R$)</span>
-                <input className="pf-input" name="valor" type="number" min={0} step={0.01} value={ev.valorContratado ?? ''}
-                  onChange={(e) => alterarEvento({ valorContratado: numeroOuNulo(e.target.value) })} /></label>
-              <label className="pf-field"><span className="pf-label">Despesas previstas (R$)</span>
-                <input className="pf-input" name="despesas" type="number" min={0} step={0.01} value={ev.despesasPrevistas ?? ''}
-                  onChange={(e) => alterarEvento({ despesasPrevistas: numeroOuNulo(e.target.value) })} /></label>
+              </Campo>
+              <Campo id="ev-veiculos" rotulo="Veículos previstos" erro={campoEv.erro('veiculos')}>
+                <input {...campoEv.marcar('veiculos')} name="veiculos" type="number" inputMode="numeric" min={0} step={1} required value={ev.veiculosPrevistos ?? ''}
+                  onChange={(e) => alterarEvento({ veiculosPrevistos: numeroOuNulo(e.target.value) as number })} />
+              </Campo>
+              <Campo id="ev-capacidade" rotulo="Capacidade" erro={campoEv.erro('capacidade')}>
+                <input {...campoEv.marcar('capacidade')} name="capacidade" type="number" inputMode="numeric" min={0} step={1} required value={ev.capacidade ?? ''}
+                  onChange={(e) => alterarEvento({ capacidade: numeroOuNulo(e.target.value) as number })} />
+              </Campo>
+              <Campo id="ev-equipe" rotulo="Equipe prevista" erro={campoEv.erro('equipe')}>
+                <input {...campoEv.marcar('equipe')} name="equipe" type="number" inputMode="numeric" min={0} step={1} required value={ev.equipePrevista ?? ''}
+                  onChange={(e) => alterarEvento({ equipePrevista: numeroOuNulo(e.target.value) as number })} />
+              </Campo>
+              <Campo id="ev-valor" rotulo="Valor contratado (R$) (opcional)" erro={campoEv.erro('valor')}>
+                <input {...campoEv.marcar('valor')} name="valor" type="number" inputMode="decimal" min={0} step={0.01} value={ev.valorContratado ?? ''}
+                  onChange={(e) => alterarEvento({ valorContratado: numeroOuNulo(e.target.value) })} />
+              </Campo>
+              <Campo id="ev-despesas" rotulo="Despesas previstas (R$) (opcional)" erro={campoEv.erro('despesas')}>
+                <input {...campoEv.marcar('despesas')} name="despesas" type="number" inputMode="decimal" min={0} step={0.01} value={ev.despesasPrevistas ?? ''}
+                  onChange={(e) => alterarEvento({ despesasPrevistas: numeroOuNulo(e.target.value) })} />
+              </Campo>
             </div>
             <p className="secundario">Use o horário de São Paulo. Valores informados aqui servem ao planejamento do evento.</p>
-            <label className="pf-field"><span className="pf-label">Observações</span>
-              <textarea className="pf-input" name="observacoes" rows={3} maxLength={1000} value={ev.observacoes} onChange={(e) => alterarEvento({ observacoes: e.target.value })} /></label>
+            <Campo id="ev-observacoes" rotulo="Observações (opcional)">
+              <textarea className="pf-input" id="ev-observacoes" name="observacoes" rows={3} maxLength={1000} value={ev.observacoes} onChange={(e) => alterarEvento({ observacoes: e.target.value })} />
+            </Campo>
             {erroForm && <p className="pf-error" role="alert">{erroForm}</p>}
             <footer>
-              <button type="button" className="pf-btn pf-btn--ghost" onClick={() => setEventoEditado(null)}>Voltar</button>
-              <button type="submit" className="pf-btn pf-btn--primary" disabled={!eventoValido || salvando}>{salvando ? 'Salvando…' : 'Salvar evento'}</button>
+              <button type="button" className="pf-btn pf-btn--ghost" disabled={salvando} onClick={fecharEvento}>Voltar</button>
+              <button type="submit" className="pf-btn pf-btn--primary" disabled={salvando} aria-busy={salvando || undefined}>{salvando ? 'Salvando…' : 'Salvar evento'}</button>
             </footer>
           </form>
         </Modal>
       )}
 
+      {/* TODO integrar: <Modal sujo={formularioSujo}> */}
       {es && (
-        <Modal largo titulo={es.id ? 'Editar escala' : 'Nova escala'} aoFechar={() => setEscalaEditada(null)}>
-          <form onSubmit={(e) => (escalaValida ? salvar(e, es) : e.preventDefault())}>
+        <Modal largo titulo={es.id ? 'Editar escala' : 'Nova escala'} aoFechar={fecharEscala}>
+          <form onSubmit={(e) => salvar(e, es)} noValidate data-sujo={formularioSujo || undefined}>
+            <p className="secundario">Todos os campos são obrigatórios, menos os marcados como opcionais.</p>
             <div className="grade">
-              <label className="pf-field"><span className="pf-label">Unidade</span>
-                <CampoSelecao className="pf-select" name="unidade" required value={es.unidadeId ?? ''} onChange={(e) => trocarUnidadeDaEscala(numeroOuNulo(e.target.value))}>
+              <Campo id="es-unidade" rotulo="Unidade" erro={campoEs.erro('unidade')}>
+                <CampoSelecao {...campoEs.marcar('unidade', 'pf-select')} name="unidade" required value={es.unidadeId ?? ''} onChange={(e) => trocarUnidadeDaEscala(numeroOuNulo(e.target.value))}>
                   <option value="" disabled>Selecione</option>
                   {unidades.map((u) => <option key={u.id} value={u.id} disabled={u.ativa === false && u.id !== es.unidadeId}>{u.nome}</option>)}
                 </CampoSelecao>
-              </label>
-              <label className="pf-field"><span className="pf-label">Evento (opcional)</span>
-                <CampoSelecao className="pf-select" name="evento" value={es.eventoId ?? ''} disabled={consultandoEventos || !es.unidadeId}
+              </Campo>
+              <Campo id="es-evento" rotulo="Evento (opcional)">
+                <CampoSelecao id="es-evento" className="pf-select" name="evento" value={es.eventoId ?? ''} disabled={consultandoEventos || !es.unidadeId}
                   onChange={(e) => alterarEscala({ eventoId: numeroOuNulo(e.target.value) })}>
                   <option value="">Sem evento vinculado</option>
                   {eventosDaUnidade.map((evento) => <option key={evento.id} value={evento.id}>{evento.nome}</option>)}
                   {es.eventoId && !eventosDaUnidade.length && <option value={es.eventoId}>Evento #{es.eventoId}</option>}
                 </CampoSelecao>
-              </label>
+              </Campo>
             </div>
             <div className="datas">
-              <SeletorDataHora rotulo="Início" name="inicio" obrigatorio valor={es.inicio} aoMudar={mudarInicioEscala} />
-              <SeletorDataHora rotulo="Fim" name="fim" obrigatorio valor={es.fim} aoMudar={mudarFimEscala}
-                referenciaInicio={es.inicio} sugerido={!fimManual} horasSugeridas={HORAS_FIM_ESCALA} />
+              <SeletorDataHora id="es-inicio" rotulo="Início" name="inicio" obrigatorio valor={es.inicio} aoMudar={mudarInicioEscala}
+                invalido={!!campoEs.erro('inicio')} mensagem={campoEs.erro('inicio')} />
+              <SeletorDataHora id="es-fim" rotulo="Fim" name="fim" obrigatorio valor={es.fim} aoMudar={mudarFimEscala}
+                referenciaInicio={es.inicio} sugerido={!fimManual} horasSugeridas={HORAS_FIM_ESCALA}
+                invalido={!!campoEs.erro('fim')} mensagem={campoEs.erro('fim')} />
             </div>
             <div className="grade">
-              <label className="pf-field"><span className="pf-label">Responsável</span>
-                <input className="pf-input" name="responsavel" required maxLength={100} value={es.responsavel} onChange={(e) => alterarEscala({ responsavel: e.target.value })} /></label>
-              <label className="pf-field"><span className="pf-label">Situação</span>
-                <CampoSelecao className="pf-select" name="situacao" required value={es.situacao} onChange={(e) => alterarEscala({ situacao: e.target.value as SituacaoEscala })}>
+              <Campo id="es-responsavel" rotulo="Responsável" erro={campoEs.erro('responsavel')}>
+                <input {...campoEs.marcar('responsavel')} name="responsavel" required maxLength={100} value={es.responsavel} onChange={(e) => alterarEscala({ responsavel: e.target.value })} />
+              </Campo>
+              <Campo id="es-situacao" rotulo="Situação" erro={campoEs.erro('situacao')}>
+                <CampoSelecao {...campoEs.marcar('situacao', 'pf-select')} name="situacao" required value={es.situacao} onChange={(e) => alterarEscala({ situacao: e.target.value as SituacaoEscala })}>
                   {STATUS_ESCALA.map((s) => <option key={s} value={s}>{ROTULOS[s]}</option>)}
                 </CampoSelecao>
-              </label>
+              </Campo>
             </div>
             {erroEventos && <p className="pf-error" role="alert">{erroEventos}</p>}
-            <fieldset className="papeis">
+            <fieldset id="es-manobristas" className={`papeis${campoEs.erro('manobristas') ? ' papeis--invalido' : ''}`}
+              aria-invalid={campoEs.erro('manobristas') ? true : undefined}
+              aria-describedby={campoEs.erro('manobristas') ? 'es-manobristas-erro' : undefined}>
               <legend className="pf-label">Manobristas</legend>
               {manobristas.length ? manobristas.map((m) => (m.ativo !== false || es.manobristaIds.includes(m.id)) && (
                 <label key={m.id}>
@@ -491,9 +546,11 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
                   {' '}{m.nome}
                 </label>
               )) : <p>Cadastre os manobristas antes de montar a escala.</p>}
+              {campoEs.erro('manobristas') && <span id="es-manobristas-erro" className="pf-error">{campoEs.erro('manobristas')}</span>}
             </fieldset>
-            <label className="pf-field"><span className="pf-label">Observações ou motivo da substituição</span>
-              <textarea className="pf-input" name="observacoes" rows={3} maxLength={1000} value={es.observacoes} onChange={(e) => alterarEscala({ observacoes: e.target.value })} /></label>
+            <Campo id="es-observacoes" rotulo="Observações ou motivo da substituição (opcional)">
+              <textarea className="pf-input" id="es-observacoes" name="observacoes" rows={3} maxLength={1000} value={es.observacoes} onChange={(e) => alterarEscala({ observacoes: e.target.value })} />
+            </Campo>
             {erroForm && <p className="pf-error" role="alert">{erroForm}</p>}
             {es.id && (
               <div className="historico">
@@ -513,8 +570,8 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
               </div>
             )}
             <footer>
-              <button type="button" className="pf-btn pf-btn--ghost" onClick={() => setEscalaEditada(null)}>Voltar</button>
-              <button type="submit" className="pf-btn pf-btn--primary" disabled={!escalaValida || salvando}>{salvando ? 'Salvando…' : 'Salvar escala'}</button>
+              <button type="button" className="pf-btn pf-btn--ghost" disabled={salvando} onClick={fecharEscala}>Voltar</button>
+              <button type="submit" className="pf-btn pf-btn--primary" disabled={salvando} aria-busy={salvando || undefined}>{salvando ? 'Salvando…' : 'Salvar escala'}</button>
             </footer>
           </form>
         </Modal>
