@@ -112,6 +112,22 @@ function params(filtro: FiltroPagamentos): Parametros {
   return saida;
 }
 
+/** Todas as diárias com saldo (pendentes e estornadas) que atendem ao filtro, percorrendo as páginas. */
+async function comSaldo(filtro: FiltroPagamentos): Promise<Diaria[]> {
+  const porId = new Map<number, Diaria>();
+  for (const situacao of SITUACOES_COM_SALDO) {
+    const consulta = { ...filtro, situacao };
+    for (let pagina = 0; pagina < LIMITE_PAGINAS; pagina++) {
+      const dados = await pagamentosServico.listar<Diaria>('diarias', consulta, pagina, TAMANHO_MAXIMO);
+      for (const d of dados.itens) if (d.saldo > 0) porId.set(d.id, d);
+      if (dados.itens.length < TAMANHO_MAXIMO || (pagina + 1) * TAMANHO_MAXIMO >= dados.total) break;
+      // Chegou à trava sem acabar: não dá para afirmar que não há mais nada.
+      if (pagina === LIMITE_PAGINAS - 1) throw new Error('Diárias demais para conferir de uma vez.');
+    }
+  }
+  return [...porId.values()];
+}
+
 export const pagamentosServico = {
   resumo: (filtro: FiltroPagamentos) => api.get<Resumo>(`${URL}/resumo`, params(filtro)),
   listar: <T>(aba: Aba, filtro: FiltroPagamentos, pagina: number, tamanho?: number) =>
@@ -121,16 +137,21 @@ export const pagamentosServico = {
    * Usa os mesmos filtros do resumo ("Quem falta pagar"), para o total bater com o que a pessoa viu.
    */
   async pendentesDoManobrista(filtro: FiltroPagamentos, manobristaId: number): Promise<Diaria[]> {
-    const porId = new Map<number, Diaria>();
-    for (const situacao of SITUACOES_COM_SALDO) {
-      const consulta = { ...filtro, manobristaId, situacao };
-      for (let pagina = 0; pagina < LIMITE_PAGINAS; pagina++) {
-        const dados = await pagamentosServico.listar<Diaria>('diarias', consulta, pagina, TAMANHO_MAXIMO);
-        for (const d of dados.itens) if (d.saldo > 0 && d.manobristaId === manobristaId) porId.set(d.id, d);
-        if (dados.itens.length < TAMANHO_MAXIMO || (pagina + 1) * TAMANHO_MAXIMO >= dados.total) break;
-      }
+    const todas = await comSaldo({ ...filtro, manobristaId });
+    return todas.filter((d) => d.manobristaId === manobristaId)
+      .sort((a, b) => (a.data === b.data ? a.id - b.id : a.data < b.data ? -1 : 1));
+  },
+  /**
+   * Das fichas de um pagamento, as que ficaram sem nenhuma diária com saldo (de qualquer manobrista).
+   * Toda diária tem a data de trabalho da própria ficha: basta consultar as com saldo naqueles dias.
+   */
+  async fichasQuitadas(itens: Pick<Pagamento['itens'][number], 'fichaId' | 'data'>[]): Promise<number[]> {
+    const fichas = new Set(itens.map((i) => i.fichaId));
+    for (const data of new Set(itens.map((i) => i.data))) {
+      const pendentes = await comSaldo({ inicio: data, fim: data, manobristaId: 0, unidadeId: 0, busca: '', situacao: '' });
+      for (const d of pendentes) fichas.delete(d.fichaId);
     }
-    return [...porId.values()].sort((a, b) => (a.data === b.data ? a.id - b.id : a.data < b.data ? -1 : 1));
+    return [...fichas];
   },
   reconhecer: (candidato: Candidato, valor: string) =>
     api.post<{ id: number }>(`${URL}/conferencia/${candidato.fichaId}`, {

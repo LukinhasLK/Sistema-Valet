@@ -52,3 +52,27 @@ describe('pagamentosServico.pendentesDoManobrista', () => {
     expect((await pagamentosServico.pendentesDoManobrista(FILTRO, 7)).map((d) => d.id)).toEqual([1]);
   });
 });
+
+describe('pagamentosServico.fichasQuitadas', () => {
+  it('devolve só as fichas sem nenhuma diária com saldo naquele dia (de qualquer manobrista)', async () => {
+    const pedidos = apiFalsa({
+      '/api/pagamentos-manobristas/diarias': (p) => {
+        const busca = new URL(p.url, 'http://x').searchParams;
+        // Ficha 11 ainda tem a diária de outro manobrista pendente; a 12 ficou quitada.
+        const itens = busca.get('situacao') === 'PENDENTE' && busca.get('inicio') === '2026-10-05' ? [{ ...diaria(90, '2026-10-05'), fichaId: 11, manobristaId: 8 }] : [];
+        return { corpo: { itens, total: itens.length, pagina: 0, tamanho: 50 } };
+      },
+    });
+    const quitadas = await pagamentosServico.fichasQuitadas([
+      { fichaId: 11, data: '2026-10-05' }, { fichaId: 12, data: '2026-10-05' }, { fichaId: 13, data: '2026-10-06' },
+    ]);
+    expect(quitadas.sort()).toEqual([12, 13]);
+    // Um dia por vez, sem filtro de manobrista.
+    expect(pedidos.every((p) => !p.url.includes('manobristaId'))).toBe(true);
+  });
+
+  it('na dúvida (erro do servidor) não declara nenhuma ficha quitada', async () => {
+    apiFalsa({ '/api/pagamentos-manobristas/diarias': { status: 500 } });
+    await expect(pagamentosServico.fichasQuitadas([{ fichaId: 12, data: '2026-10-05' }])).rejects.toBeTruthy();
+  });
+});

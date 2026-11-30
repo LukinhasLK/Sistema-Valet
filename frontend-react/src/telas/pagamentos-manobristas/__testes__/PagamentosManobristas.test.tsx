@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { notificacoesServico } from '../../../nucleo/servicos/notificacoes';
 import { apiFalsa } from '../../../testes/api-falsa';
-import { Diaria, Resumo } from '../../../nucleo/servicos/pagamentos-manobristas';
+import { Diaria, Pagamento, Resumo } from '../../../nucleo/servicos/pagamentos-manobristas';
 import PagamentosManobristas, { contarFiltros } from '../PagamentosManobristas';
 
 const diaria = (id: number, manobristaId: number, manobrista: string): Diaria => ({
@@ -24,6 +25,8 @@ function servidor() {
   const daBia = Array.from({ length: 15 }, (_, i) => diaria(200 + i, 8, 'Bia'));
   return apiFalsa({
     '/api/pagamentos-manobristas/resumo': { corpo: resumo },
+    'POST /api/pagamentos-manobristas': { corpo: pagamentoDaAna },
+    '/api/pagamentos-manobristas/pix/7': { status: 404 },
     '/api/pagamentos-manobristas/diarias': (p) => {
       const busca = new URL(p.url, 'http://x').searchParams;
       if (!busca.get('tamanho')) return { corpo: { itens: daBia, total: 31, pagina: 0, tamanho: 15 } };
@@ -32,6 +35,14 @@ function servidor() {
     },
   });
 }
+
+const pagamentoDaAna: Pagamento = {
+  id: 50, manobrista: 'Ana', manobristaId: 7, data: '2026-11-30', valor: 800, forma: 'PIX', confirmador: 'Dono',
+  confirmadoEm: '2026-11-30T10:00:00-03:00', estornadoEm: null, motivoEstorno: null, estornador: null, temComprovante: false,
+  itens: [{ diariaId: 100, fichaId: 100, unidade: 'Centro', data: '2026-10-05', valor: 50 }],
+};
+
+afterEach(() => vi.restoreAllMocks());
 
 const abrirTela = () => render(<MemoryRouter><PagamentosManobristas /></MemoryRouter>);
 
@@ -70,5 +81,17 @@ describe('contarFiltros', () => {
   it('conta só os filtros preenchidos', () => {
     expect(contarFiltros({ inicio: '', fim: '', manobristaId: 0, unidadeId: 0, busca: '  ', situacao: '' })).toBe(0);
     expect(contarFiltros({ inicio: '2026-10-01', fim: '', manobristaId: 7, unidadeId: 0, busca: 'ana', situacao: 'PAGO' })).toBe(4);
+  });
+});
+
+describe('PagamentosManobristas: avisos da ficha', () => {
+  it('depois de confirmar, resolve "diária aguardando pagamento" das fichas sem saldo restante', async () => {
+    const resolver = vi.spyOn(notificacoesServico, 'resolver').mockResolvedValue();
+    servidor();
+    abrirTela();
+    fireEvent.click(await screen.findByRole('button', { name: /Pagar Ana/ }));
+    const dialogo = await screen.findByRole('dialog', { name: 'Registrar pagamento' });
+    fireEvent.click(within(dialogo).getByRole('button', { name: /Já paguei/ }));
+    await waitFor(() => expect(resolver).toHaveBeenCalledWith('FICHA', 100, ['PAGAMENTO_PENDENTE']));
   });
 });

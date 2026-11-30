@@ -12,6 +12,7 @@ import { useManobristas } from '../../nucleo/estado/manobristas';
 import { useUnidades } from '../../nucleo/estado/unidades';
 import { ErroHttp, mensagemDeErro } from '../../nucleo/servicos/api';
 import { reagir } from '../../nucleo/servicos/reacoes';
+import { notificacoesServico } from '../../nucleo/servicos/notificacoes';
 import {
   Aba, Candidato, Confirmacao, Diaria, FiltroPagamentos, Forma, MAX_DIARIAS_POR_PAGAMENTO, Pagamento, pagamentosServico, Pendencia,
   Resumo, Situacao,
@@ -23,6 +24,7 @@ import { reduzido } from '../../compartilhado/movimento';
 import { PerdidinhoDiz } from '../../compartilhado/perdidinho/PerdidinhoDiz';
 import { EstadoVazio } from '../../compartilhado/EstadoVazio';
 import { CampoSelecao } from '../../compartilhado/CampoSelecao';
+import { CampoDinheiro } from '../../compartilhado/CampoDinheiro';
 import './pagamentos-manobristas.scss';
 
 const FILTRO_INICIAL: FiltroPagamentos = { inicio: '', fim: '', manobristaId: 0, unidadeId: 0, busca: '', situacao: '' };
@@ -245,7 +247,8 @@ export default function PagamentosManobristas() {
   }
 
   function abrirConferencia(candidato: Candidato) {
-    setValor(candidato.custo.toFixed(2).replace('.', ','));
+    // Decimal com ponto, como o CampoDinheiro entrega (o envio ao servidor continua "50.00").
+    setValor(candidato.custo.toFixed(2));
     abrir({ tipo: 'conferencia', candidato });
   }
 
@@ -300,6 +303,17 @@ export default function PagamentosManobristas() {
     }
   }
 
+  /**
+   * Fichas cujas diárias ficaram todas pagas: o aviso "diária aguardando pagamento" delas sai da gaveta.
+   * Só quando o servidor confirma que não sobrou saldo naquela ficha (de nenhum manobrista); na dúvida, não mexe.
+   */
+  async function resolverAvisosDasFichas(pagamento: Pagamento) {
+    try {
+      const quitadas = await pagamentosServico.fichasQuitadas(pagamento.itens);
+      await Promise.all(quitadas.map((fichaId) => notificacoesServico.resolver('FICHA', fichaId, ['PAGAMENTO_PENDENTE'])));
+    } catch { /* sem confirmação: os avisos continuam e somem na próxima leitura */ }
+  }
+
   async function confirmarPagamento(evento: FormEvent, lista: Diaria[]) {
     evento.preventDefault();
     if (ocupadoRef.current) return;
@@ -322,6 +336,7 @@ export default function PagamentosManobristas() {
       setSelecao([]);
       avisos.sucesso('Pagamento registrado.');
       reagir('pagamentoConfirmado');
+      void resolverAvisosDasFichas(pagamento);
       await carregar();
     } catch (e) {
       reagir('erroAoSalvar');
@@ -394,7 +409,7 @@ export default function PagamentosManobristas() {
 
   const fechar = () => { if (!ocupadoRef.current) setDialogo(null); };
   /** Algo foi digitado no diálogo aberto (para perguntar antes de descartar). */
-  const formularioSujo = dialogo?.tipo === 'conferencia' ? valor !== dialogo.candidato.custo.toFixed(2).replace('.', ',')
+  const formularioSujo = dialogo?.tipo === 'conferencia' ? valor === '' || Number(valor) !== dialogo.candidato.custo
     : dialogo?.tipo === 'pagamento' ? dataPagamento !== HOJE || forma !== 'PIX' || arquivo !== null
       : dialogo?.tipo === 'anular' || dialogo?.tipo === 'estorno' ? !!motivo.trim()
         : false;
@@ -505,7 +520,8 @@ export default function PagamentosManobristas() {
           </div>
         )}
 
-        <section aria-label="Resultados de pagamentos" aria-busy={carregando}>
+        {/* data-foco-retorno: o foco volta para cá quando o botão que abriu um diálogo some (lista recarregada). */}
+        <section aria-label="Resultados de pagamentos" aria-busy={carregando} data-foco-retorno>
           {carregando ? (
             <div className="pf-card estado" role="status">Carregando pagamentos…</div>
           ) : erro ? (
@@ -741,18 +757,13 @@ export default function PagamentosManobristas() {
         </Modal>
       )}
 
-      {/* TODO integrar: <Modal sujo={formularioSujo}> */}
       {dialogo?.tipo === 'conferencia' && (
-        <Modal titulo="Reconhecer diária" aoFechar={fechar}>
-          <form className="dialogo" data-sujo={formularioSujo || undefined} onSubmit={(e) => reconhecer(e, dialogo.candidato)}>
+        <Modal titulo="Reconhecer diária" aoFechar={fechar} sujo={formularioSujo}>
+          <form className="dialogo" onSubmit={(e) => reconhecer(e, dialogo.candidato)}>
             <p><strong>{dialogo.candidato.manobrista}</strong><br />
               {dialogo.candidato.unidade} · {dataBr(dialogo.candidato.data)} · Ficha #{dialogo.candidato.fichaId}</p>
             <p>Custo registrado na ficha <strong>{moeda(dialogo.candidato.custo)}</strong></p>
-            <div className="pf-field">
-              <label className="pf-label" htmlFor="valor-devido">Valor devido (R$)</label>
-              <input id="valor-devido" name="valor" className="pf-input" type="text" inputMode="decimal" maxLength={13}
-                value={valor} onChange={(e) => setValor(e.target.value)} disabled={ocupado} required />
-            </div>
+            <CampoDinheiro id="valor-devido" name="valor" rotulo="Valor devido" valor={valor} aoMudar={setValor} desabilitado={ocupado} />
             <p className="muted">Ao confirmar, a diária passa a compor o saldo a pagar.</p>
             {erroDialogo && <p className="pf-error" role="alert">{erroDialogo}</p>}
             <div className="acoes fim">
@@ -763,10 +774,9 @@ export default function PagamentosManobristas() {
         </Modal>
       )}
 
-      {/* TODO integrar: <Modal sujo={formularioSujo}> */}
       {dialogo?.tipo === 'pagamento' && (
-        <Modal titulo="Registrar pagamento" aoFechar={fechar}>
-          <form className="dialogo" data-sujo={formularioSujo || undefined} onSubmit={(e) => confirmarPagamento(e, dialogo.diarias)}>
+        <Modal titulo="Registrar pagamento" aoFechar={fechar} sujo={formularioSujo}>
+          <form className="dialogo" onSubmit={(e) => confirmarPagamento(e, dialogo.diarias)}>
             <p><strong>{dialogo.diarias[0].manobrista}</strong></p>
             <ul className="itens" aria-label="Diárias selecionadas">
               {dialogo.diarias.map((d) => (
@@ -844,10 +854,9 @@ export default function PagamentosManobristas() {
         );
       })()}
 
-      {/* TODO integrar: <Modal sujo={formularioSujo}> */}
       {dialogo?.tipo === 'anular' && (
-        <Modal titulo="Anular diária" aoFechar={fechar}>
-          <form className="dialogo" data-sujo={formularioSujo || undefined} onSubmit={(e) => anular(e, dialogo.diaria)}>
+        <Modal titulo="Anular diária" aoFechar={fechar} sujo={formularioSujo}>
+          <form className="dialogo" onSubmit={(e) => anular(e, dialogo.diaria)}>
             <p><strong>{dialogo.diaria.manobrista}</strong> · {dialogo.diaria.unidade} · {dataBr(dialogo.diaria.data)} · {moeda(dialogo.diaria.devido)}</p>
             <p className="orientacao">Use quando o valor foi lançado errado. A diária sai do saldo a pagar e fica registrada com o motivo.
               Depois, corrija a ficha #{dialogo.diaria.fichaId} e reconheça a diária com o valor certo na conferência.</p>
@@ -865,10 +874,9 @@ export default function PagamentosManobristas() {
         </Modal>
       )}
 
-      {/* TODO integrar: <Modal sujo={formularioSujo}> */}
       {dialogo?.tipo === 'estorno' && (
-        <Modal titulo="Estornar pagamento" aoFechar={fechar}>
-          <form className="dialogo" data-sujo={formularioSujo || undefined} onSubmit={(e) => estornar(e, dialogo.pagamento)}>
+        <Modal titulo="Estornar pagamento" aoFechar={fechar} sujo={formularioSujo}>
+          <form className="dialogo" onSubmit={(e) => estornar(e, dialogo.pagamento)}>
             <p>Pagamento #{dialogo.pagamento.id} · <strong>{dialogo.pagamento.manobrista}</strong> · {moeda(dialogo.pagamento.valor)}</p>
             <p className="orientacao">As diárias voltarão ao saldo a pagar e o registro original ficará no histórico. Qualquer devolução de dinheiro deve ser feita externamente.</p>
             <div className="pf-field">
