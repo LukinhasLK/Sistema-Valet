@@ -390,3 +390,32 @@ pf-fichas-list {
     .talao__bloco--total { grid-column: 1 / -1; flex-direction: row; align-items: baseline; gap: 8px; text-align: left; padding: 8px 0 0; border-top: 2px dashed rgba(24, 106, 157, .22); }
   }
 }
+
+/* Recado "Ficha lançada… Bom trabalho!": flutua acima do conteúdo (como o aviso), sem empurrar busca e filtros. */
+pf-fichas-list .recado-lancada {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--pf-recado-base, 0px) + 20px + env(safe-area-inset-bottom));
+  z-index: 90;
+  width: min(92vw, 30rem);
+  margin-left: calc(min(92vw, 30rem) / -2);
+  display: flex;
+  justify-content: center;
+}
+body:has(pf-bottom-nav) pf-fichas-list .recado-lancada { --pf-recado-base: var(--pf-bottomnav-h); }
+
+/* Gerente/operador sem unidade liberada. */
+pf-fichas-list .sem-unidade-lista {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border: 1px solid #f0dcb8;
+  border-radius: 10px;
+  background: var(--pf-warning-soft);
+  color: var(--pf-text);
+  font-size: 14px;
+  line-height: 1.45;
+  pf-icon { flex: none; margin-top: 1px; color: var(--pf-warning-ink); }
+}

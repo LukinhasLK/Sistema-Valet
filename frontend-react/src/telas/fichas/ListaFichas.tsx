@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { AnimatePresence, motion } from 'motion/react';
 import { BarraFiltros, FiltroPilula } from '../../compartilhado/BarraFiltros';
 import { CabecalhoPagina } from '../../compartilhado/CabecalhoPagina';
 import { CartaoKpi } from '../../compartilhado/CartaoKpi';
@@ -34,7 +35,7 @@ import { reagir } from '../../nucleo/servicos/reacoes';
 import { agruparFichas, diaCurto, GrupoFichas, ModoAgrupar, MODOS_AGRUPAR, situacaoDe } from './agrupar';
 import { CorrigirDataDialogo } from './CorrigirDataDialogo';
 import { FichaPapel } from './FichaPapel';
-import { reduzido } from '../../compartilhado/movimento';
+import { reduzido, TRANSICAO } from '../../compartilhado/movimento';
 import './fichas-list.scss';
 
 const ROTULOS: Record<AcaoFicha, string> = {
@@ -56,6 +57,9 @@ const ETAPAS: { situacao: SituacaoFicha; rotulo: string }[] = [
   { situacao: 'PRONTA', rotulo: 'Conferência' },
   { situacao: 'FECHADA', rotulo: 'Fechada' },
 ];
+
+/** Quanto o recado "Ficha lançada… Bom trabalho!" fica à vista. */
+export const RECADO_MS = 6000;
 
 const emEdicao = (ficha: Ficha) => !ficha.situacao || ficha.situacao === 'EM_EDICAO';
 const classeSaldo = (valor: number) => (valor < 0 ? 'pf-money--neg' : 'pf-money--pos');
@@ -93,6 +97,8 @@ export default function ListaFichas() {
   const podeEditar = podeAcessar(nivel, 'fichas/:id/editar');
   const podeLancar = podeAcessar(nivel, 'fichas/nova');
   const ehProprietario = nivel === 'Proprietário';
+  /** Gerente/operador sem nenhuma unidade liberada: não há o que lançar nem ver; explica o caminho. */
+  const semUnidade = (nivel === 'Gerente' || nivel === 'Operador') && !unidades.some((u) => u.ativa !== false);
   const [parametros, setParametros] = useSearchParams();
   const referencia = useMemo(() => periodoReferencia(todas), [todas]);
 
@@ -174,6 +180,25 @@ export default function ListaFichas() {
     if (!unidade) return null;
     return `Ficha de ${unidade} lançada: ${lancada.carros} ${lancada.carros === 1 ? 'carro' : 'carros'}. Bom trabalho!`;
   }, [lancada, unidades]);
+
+  const [recadoPausado, setRecadoPausado] = useState(false);
+  /** Fechado pela pessoa: o foco (que estava no botão Fechar) vai para a lista, não se perde no topo da página. */
+  const fecharRecado = useCallback(() => {
+    const tinhaFoco = !!document.activeElement?.closest('.recado-lancada');
+    falaEventos.limparFichaLancada();
+    setRecadoPausado(false);
+    if (tinhaFoco && lista.current) {
+      lista.current.tabIndex = -1;
+      lista.current.focus({ preventScroll: true });
+    }
+  }, []);
+
+  // O recado some sozinho em ~6 s (o único retorno do lançamento). Com o ponteiro ou o foco nele, espera a pessoa terminar de ler.
+  useEffect(() => {
+    if (!recado || recadoPausado) return;
+    const espera = setTimeout(falaEventos.limparFichaLancada, RECADO_MS);
+    return () => clearTimeout(espera);
+  }, [recado, recadoPausado]);
 
   // Fala 7: ficha PRONTA com muito menos carros que o habitual (mesmo dia da semana, unidade e turno), no detalhe da conferência.
   const foraDoPadrao = useMemo(
@@ -310,6 +335,8 @@ export default function ListaFichas() {
         requestAnimationFrame(() => { if (seloSituacao.current) pulso(seloSituacao.current); });
       }
       avisos.sucesso(acao === 'FECHAR' ? 'Ficha fechada.' : 'Situação da ficha atualizada.');
+      // Fechada ou devolvida, a ficha não está mais "aguardando fechamento": o aviso sai da gaveta.
+      if (acao === 'FECHAR' || acao === 'DEVOLVER') void notificacoesServico.resolver('FICHA', ficha.id, ['FICHA_AGUARDANDO_FECHAMENTO']);
       // Fechar tem o Perdidinho da ficha de papel (orgulhoso); enviar e devolver, o da barra.
       if (acao === 'ENVIAR') reagir('fichaEnviada');
       else if (acao === 'DEVOLVER') reagir('fichaDevolvida');
@@ -342,6 +369,7 @@ export default function ListaFichas() {
     try {
       await fichasServico.excluir(ficha.id);
       avisos.sucesso('Ficha cancelada.');
+      void notificacoesServico.resolver('FICHA', ficha.id, ['FICHA_AGUARDANDO_FECHAMENTO', 'PAGAMENTO_PENDENTE']);
     } catch (erro) {
       if (ehProprietario && erro instanceof ErroHttp && erro.status === 409) {
         setExclusaoBarrada({ ficha, mensagem: mensagemDeErro(erro) });
@@ -458,12 +486,29 @@ export default function ListaFichas() {
           )}
         </CabecalhoPagina>
 
-        <DicaContextual id="fichas" />
+        {/* Atalhos de teclado: só em telas com mouse/teclado (no celular não há "/" nem J/K). */}
+        <div className="so-teclado"><DicaContextual id="fichas" /></div>
 
-        {recado && (
-          <PerdidinhoDiz humor="feliz" tamanho={48} reduzirMovimento={reduzido()}
-            texto={recado} aoFechar={falaEventos.limparFichaLancada} />
+        {semUnidade && (
+          <p className="sem-unidade-lista" role="status">
+            <Icone nome="unidades" tamanho={17} />
+            Você ainda não tem unidade liberada. Peça ao dono para liberar em Usuários.
+          </p>
         )}
+
+        {/* Recado do lançamento: flutua sobre a tela (não empurra busca nem filtros) e some sozinho. */}
+        <AnimatePresence>
+          {recado && (
+            <motion.div key="recado" className="recado-lancada nao-imprimir"
+              initial={reduzido() ? { opacity: 0 } : { opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
+              exit={reduzido() ? { opacity: 0 } : { opacity: 0, y: 8, transition: TRANSICAO.saida }} transition={TRANSICAO.rapida}
+              onPointerEnter={() => setRecadoPausado(true)} onPointerLeave={() => setRecadoPausado(false)}
+              onFocus={() => setRecadoPausado(true)} onBlur={() => setRecadoPausado(false)}>
+              <PerdidinhoDiz humor="feliz" tamanho={48} reduzirMovimento={reduzido()}
+                texto={recado} aoFechar={fecharRecado} />
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <div data-tour="filtros-fichas">
           <BarraFiltros busca={busca} aoBuscar={(texto) => filtros.definir({ busca: texto })} placeholder="Buscar unidade ou data…"
@@ -497,7 +542,7 @@ export default function ListaFichas() {
         </section>
 
         {/* Listagem */}
-        <div ref={lista} className="lista" data-tour="lista-fichas">
+        <div ref={lista} className="lista" data-tour="lista-fichas" data-foco-retorno>
           {fichas.length === 0 ? (
             todas.length === 0 ? (
               <div className="pf-card fichas-vazio" role="status">
@@ -581,7 +626,7 @@ export default function ListaFichas() {
                                 {podeEditar && emEdicao(ficha) && (
                                   <>
                                     <Link className="acao" to={`/app/fichas/${ficha.id}/editar`}>Editar</Link>
-                                    <button type="button" className="acao acao--danger" onClick={() => setParaExcluir(ficha)}>Excluir</button>
+                                    <button type="button" className="acao acao--danger" onClick={() => setParaExcluir(ficha)}>Cancelar ficha</button>
                                   </>
                                 )}
                               </span>
@@ -593,7 +638,7 @@ export default function ListaFichas() {
                   ))}
                 </table>
               </div>
-              <p className="atalhos" aria-hidden="true">
+              <p className="atalhos so-teclado" aria-hidden="true">
                 <kbd>J</kbd><kbd>K</kbd> navegar · <kbd>Enter</kbd> abrir · <kbd>/</kbd> buscar{podeLancar && <> · <kbd>N</kbd> nova ficha</>}
               </p>
             </div>
@@ -784,7 +829,7 @@ export default function ListaFichas() {
 
       {/* Cancelamento */}
       {paraExcluir && (
-        <Confirmar titulo="Cancelar ficha" rotuloConfirmar="Cancelar ficha"
+        <Confirmar titulo="Cancelar esta ficha?" rotuloConfirmar="Sim, cancelar ficha" rotuloCancelar="Voltar"
           mensagem={`A ficha de ${dataBr(paraExcluir.data)} (${nomeUnidade(unidades, paraExcluir.unidadeId)}) ficará no histórico com a situação Cancelada.`}
           aoConfirmar={confirmarExclusao} aoCancelar={() => setParaExcluir(null)} />
       )}
