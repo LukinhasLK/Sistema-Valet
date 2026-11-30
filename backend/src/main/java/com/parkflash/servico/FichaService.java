@@ -91,7 +91,12 @@ public class FichaService {
         ficha.habilitarControlePagamentos();
         ficha.setResponsavelId(ator.id());
         preencher(ficha, pedido);
-        fichas.saveAndFlush(ficha);
+        try {
+            fichas.saveAndFlush(ficha);
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            // Duas criações simultâneas do mesmo turno passam pela verificação acima; a segunda cai em uk_ficha_turno_vigente.
+            throw duplicada();
+        }
         auditar(ficha, ator.id(), "CRIAR", null);
         notificacoes.registrar(CategoriaNotificacao.FICHA_CRIADA, ficha.getId(), ficha.getUnidadeId());
         // Antes da virada do controle de diárias o sistema não controla diárias: a ficha salva só com a equipe e os valores.

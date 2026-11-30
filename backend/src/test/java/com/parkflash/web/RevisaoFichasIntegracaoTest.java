@@ -23,10 +23,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * Correções da revisão de fichas. Sem @Transactional: cada requisição faz commit de verdade, para o flush
  * do Hibernate (e as restrições do banco) rodarem como em produção. Cada teste usa unidade e manobristas novos.
+ * LOCK_TIMEOUT maior para o teste de criação simultânea esperar a outra transação.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
-@TestPropertySource(properties = "spring.datasource.url=jdbc:h2:mem:parkflash-revisao-fichas;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH")
+@TestPropertySource(properties = "spring.datasource.url=jdbc:h2:mem:parkflash-revisao-fichas;LOCK_TIMEOUT=10000;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH")
 class RevisaoFichasIntegracaoTest {
 
     private static final String DONO = "lucasrodrigues.10@icloud.com";
@@ -36,6 +37,7 @@ class RevisaoFichasIntegracaoTest {
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper json;
     @Autowired private JdbcClient jdbc;
+    @Autowired private javax.sql.DataSource dataSource;
 
     private String login(String email) throws Exception {
         String corpo = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
@@ -295,5 +297,55 @@ class RevisaoFichasIntegracaoTest {
         mvc.perform(com(post("/api/fichas/" + f + "/correcao-data"), dono).content(correcao)).andExpect(status().isOk());
         mvc.perform(com(delete("/api/eventos/" + ev + "/financeiro/DESPESA/" + d), dono)).andExpect(status().isNoContent());
         mvc.perform(com(put("/api/despesas/" + d), dono).content(despesa(outra, dia))).andExpect(status().isOk());
+    }
+
+    // ------------------------------------------------------------------ 6. criações simultâneas do mesmo turno
+
+    /**
+     * Simula a corrida: outra transação já inseriu (sem commit) a ficha do mesmo turno. A verificação prévia não a vê,
+     * o INSERT da requisição espera a trava da restrição única e, com o commit da outra, recebe a violação.
+     */
+    @Test
+    void criacaoSimultaneaDoMesmoTurnoDevolveAMensagemDeFichaDuplicada() throws Exception {
+        String dono = login(DONO);
+        corte(hoje.minusYears(1));
+        long un = unidade(dono);
+        String corpo = ficha(hoje, un);
+        try (var outra = dataSource.getConnection()) {
+            outra.setAutoCommit(false);
+            try (var ins = outra.prepareStatement("""
+                    INSERT INTO ficha (data, unidade_id, turno, ficha_inicio, ficha_fim, fichas_canceladas, total_carros,
+                        valor_dinheiro, valor_cartao, taxa_maquininha, total_bruto, total_liquido)
+                    VALUES (?, ?, 'NOITE', 0, 10, 0, 10, 0, 0, 0, 0, 0)""")) {
+                ins.setObject(1, hoje);
+                ins.setLong(2, un);
+                ins.executeUpdate();
+            }
+            var resposta = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                try {
+                    return mvc.perform(com(post("/api/fichas"), dono).content(corpo)).andReturn().getResponse();
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            // espera a requisição chegar ao INSERT (preso na trava da outra transação) antes do commit
+            long limite = System.currentTimeMillis() + 10_000;
+            while (!resposta.isDone() && System.currentTimeMillis() < limite && !insertEsperando()) {
+                Thread.sleep(20);
+            }
+            Thread.sleep(200);
+            assertThat(resposta.isDone()).as("a requisição deveria esperar a outra transação").isFalse();
+            outra.commit();
+            var r = resposta.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(r.getStatus()).isEqualTo(409);
+            assertThat(json.readTree(r.getContentAsString()).get("mensagem").asText())
+                    .isEqualTo("Já existe uma ficha para esta unidade, data e turno.");
+        }
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM ficha WHERE unidade_id = :u").param("u", un).query(Long.class).single()).isEqualTo(1);
+    }
+
+    private boolean insertEsperando() {
+        return jdbc.sql("SELECT COUNT(*) FROM information_schema.sessions WHERE executing_statement LIKE 'insert into ficha (%'")
+                .query(Long.class).single() > 0;
     }
 }
