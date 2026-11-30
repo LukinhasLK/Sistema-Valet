@@ -28,6 +28,15 @@ export const usuariosServico = {
     const busca = email.trim().toLowerCase();
     return useUsuarios.getState().usuarios.some((u) => u.id !== ignorarId && u.email.toLowerCase() === busca);
   },
+  /**
+   * Devolve o acesso a um usuário desativado.
+   * Depende do back end: POST /api/usuarios/{id}/reativacao devolvendo o usuário (ainda não existe).
+   */
+  async reativar(id: number) {
+    const salvo = await api.post<Usuario>(`${URL}/${id}/reativacao`);
+    useUsuarios.setState(({ usuarios }) => ({ usuarios: usuarios.map((u) => (u.id === id ? { ...u, ...salvo, ativo: true } : u)) }));
+    return salvo;
+  },
   async excluir(id: number) {
     await api.delete(`${URL}/${id}`);
     useUsuarios.setState(({ usuarios }) => ({ usuarios: usuarios.map((u) => (u.id === id ? { ...u, ativo: false } : u)) }));

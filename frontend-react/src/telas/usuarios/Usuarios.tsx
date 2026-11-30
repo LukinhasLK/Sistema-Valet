@@ -1,4 +1,4 @@
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, useMemo, useRef, useState } from 'react';
 import { CabecalhoPagina } from '../../compartilhado/CabecalhoPagina';
 import { Confirmar } from '../../compartilhado/Confirmar';
 import { HistoricoAdministrativo } from '../../compartilhado/HistoricoAdministrativo';
@@ -15,6 +15,7 @@ import { useUnidades } from '../../nucleo/estado/unidades';
 import { usuariosServico, useUsuarios } from '../../nucleo/estado/usuarios';
 import { NivelAcesso, NIVEIS_ACESSO, Unidade, Usuario } from '../../nucleo/modelos';
 import { CampoSelecao } from '../../compartilhado/CampoSelecao';
+import { reagir } from '../../nucleo/servicos/reacoes';
 import './usuarios.scss';
 
 const CLASSE_NIVEL: Record<NivelAcesso, string> = {
@@ -41,11 +42,16 @@ export default function Usuarios() {
   const [mostrarInativos, setMostrarInativos] = useState(false);
   const usuarios = useMemo(() => todos.filter((u) => mostrarInativos || u.ativo !== false), [todos, mostrarInativos]);
   const [salvando, setSalvando] = useState(false);
+  /** Barra o segundo toque antes do novo render (o estado sozinho chega atrasado). */
+  const salvandoRef = useRef(false);
   const [formAberto, setFormAberto] = useState(false);
   const [editando, setEditando] = useState<Usuario | null>(null);
   /** Sócios que ainda não têm login (o de quem está sendo editado continua na lista). */
   const sociosLivres = socios.filter((x) => x.id === editando?.socioId || !todos.some((u) => u.ativo !== false && u.socioId === x.id));
-  const [paraExcluir, setParaExcluir] = useState<Usuario | null>(null);
+  const [paraDesativar, setParaDesativar] = useState<Usuario | null>(null);
+  const [paraReativar, setParaReativar] = useState<Usuario | null>(null);
+  const [reativando, setReativando] = useState(false);
+  const reativandoRef = useRef(false);
   const [emailDuplicado, setEmailDuplicado] = useState(false);
   const f = useFormulario(
     { nome: '', email: '', nivel: 'Operador' as NivelAcesso, senha: '', unidadeIds: [] as number[], socioId: '' },
@@ -58,12 +64,18 @@ export default function Usuarios() {
     }),
   );
 
+  const [valoresIniciais, setValoresIniciais] = useState(f.valores);
+  /** Algo foi digitado desde que o formulário abriu (para perguntar antes de descartar). */
+  const formularioSujo = formAberto && JSON.stringify(f.valores) !== JSON.stringify(valoresIniciais);
+
   /** O usuário da sessão não pode se excluir. */
   const ehVoce = (u: Usuario) => sessao?.id === u.id;
 
   function abrir(usuario?: Usuario) {
     setEditando(usuario ?? null);
-    f.resetar({ nome: usuario?.nome ?? '', email: usuario?.email ?? '', nivel: usuario?.nivel ?? 'Operador', senha: '', unidadeIds: usuario?.unidadeIds ?? [], socioId: usuario?.socioId ? String(usuario.socioId) : '' });
+    const valores = { nome: usuario?.nome ?? '', email: usuario?.email ?? '', nivel: usuario?.nivel ?? 'Operador' as NivelAcesso, senha: '', unidadeIds: usuario?.unidadeIds ?? [], socioId: usuario?.socioId ? String(usuario.socioId) : '' };
+    f.resetar(valores);
+    setValoresIniciais(valores);
     setEmailDuplicado(false);
     setFormAberto(true);
   }
@@ -73,7 +85,7 @@ export default function Usuarios() {
 
   async function salvar(evento: FormEvent) {
     evento.preventDefault();
-    if (salvando) return;
+    if (salvandoRef.current) return;
     if (!f.valido) {
       f.tocarTodos();
       return;
@@ -82,6 +94,7 @@ export default function Usuarios() {
       setEmailDuplicado(true);
       return;
     }
+    salvandoRef.current = true;
     setSalvando(true);
     try {
       const { socioId, ...valores } = f.valores;
@@ -96,19 +109,38 @@ export default function Usuarios() {
     } catch (erro) {
       avisos.erro(erro);
     } finally {
+      salvandoRef.current = false;
       setSalvando(false);
     }
   }
 
-  async function confirmarExclusao() {
-    const usuario = paraExcluir;
-    setParaExcluir(null);
+  async function confirmarDesativacao() {
+    const usuario = paraDesativar;
+    setParaDesativar(null);
     if (!usuario || ehVoce(usuario)) return;
     try {
       await usuariosServico.excluir(usuario.id);
       avisos.sucesso('Usuário desativado.');
     } catch (erro) {
       avisos.erro(erro);
+    }
+  }
+
+  async function confirmarReativacao() {
+    const usuario = paraReativar;
+    if (!usuario || reativandoRef.current) return;
+    reativandoRef.current = true;
+    setReativando(true);
+    try {
+      await usuariosServico.reativar(usuario.id);
+      setParaReativar(null);
+      avisos.sucesso(`${usuario.nome} voltou a ter acesso.`);
+    } catch (erro) {
+      avisos.erro(erro, 'Não foi possível reativar o usuário.');
+      reagir('erroAoSalvar');
+    } finally {
+      reativandoRef.current = false;
+      setReativando(false);
     }
   }
 
@@ -142,7 +174,12 @@ export default function Usuarios() {
                   {u.ativo === false && <span className="pf-badge pf-badge--gray">Desativado</span>}
                   {u.ativo !== false && <button type="button" className="acao" onClick={() => abrir(u)} aria-label={`Editar ${u.nome}`}>Editar</button>}
                   <HistoricoAdministrativo tipo="usuarios" id={u.id} nome={u.nome} />
-                  {u.ativo !== false && !ehVoce(u) && <button type="button" className="acao acao--danger" onClick={() => setParaExcluir(u)}>Desativar</button>}
+                  {u.ativo !== false && !ehVoce(u) && (
+                    <button type="button" className="acao acao--danger" onClick={() => setParaDesativar(u)} aria-label={`Desativar ${u.nome}`}>Desativar</button>
+                  )}
+                  {u.ativo === false && (
+                    <button type="button" className="acao" onClick={() => setParaReativar(u)} aria-label={`Reativar ${u.nome}`}>Reativar</button>
+                  )}
                 </div>
               </article>
             ))}
@@ -173,9 +210,13 @@ export default function Usuarios() {
                       <td className="actions">
                         <HistoricoAdministrativo tipo="usuarios" id={u.id} nome={u.nome} />
                         {u.ativo !== false && <button type="button" className="acao" onClick={() => abrir(u)}>Editar</button>}
-                        <button type="button" className="acao acao--danger" disabled={ehVoce(u)}
-                          title={ehVoce(u) ? 'Você não pode desativar a própria conta' : 'Desativar usuário'}
-                          onClick={() => setParaExcluir(u)}>Desativar</button>
+                        {u.ativo === false ? (
+                          <button type="button" className="acao" onClick={() => setParaReativar(u)} aria-label={`Reativar ${u.nome}`}>Reativar</button>
+                        ) : (
+                          <button type="button" className="acao acao--danger" disabled={ehVoce(u)} aria-label={`Desativar ${u.nome}`}
+                            title={ehVoce(u) ? 'Você não pode desativar a própria conta' : 'Desativar usuário'}
+                            onClick={() => setParaDesativar(u)}>Desativar</button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -186,9 +227,10 @@ export default function Usuarios() {
         )}
       </div>
 
+      {/* TODO integrar: <Modal sujo={formularioSujo}> */}
       {formAberto && (
-        <Modal titulo={editando ? 'Editar usuário' : 'Novo usuário'} aoFechar={() => setFormAberto(false)}>
-          <form className="modal-form" onSubmit={salvar} noValidate>
+        <Modal titulo={editando ? 'Editar usuário' : 'Novo usuário'} aoFechar={() => { if (!salvandoRef.current) setFormAberto(false); }}>
+          <form className="modal-form" onSubmit={salvar} noValidate data-sujo={formularioSujo || undefined}>
             <div className="pf-field">
               <label className="pf-label" htmlFor="us-nome">Nome</label>
               <input id="us-nome" type="text" {...f.campo('nome')} />
@@ -242,16 +284,32 @@ export default function Usuarios() {
             </div>
 
             <div className="modal-form__acoes">
-              <button type="button" className="pf-btn pf-btn--ghost" onClick={() => setFormAberto(false)}>Cancelar</button>
+              <button type="button" className="pf-btn pf-btn--ghost" disabled={salvando} onClick={() => setFormAberto(false)}>Cancelar</button>
               <button type="submit" className="pf-btn pf-btn--primary" disabled={salvando}>{salvando ? 'Salvando…' : 'Salvar'}</button>
             </div>
           </form>
         </Modal>
       )}
 
-      {paraExcluir && (
-        <Confirmar mensagem={`${paraExcluir.nome} perderá o acesso ao Park Flash.`}
-          aoConfirmar={confirmarExclusao} aoCancelar={() => setParaExcluir(null)} />
+      {paraDesativar && (
+        <Confirmar titulo={`Desativar ${paraDesativar.nome}`} rotuloConfirmar="Desativar"
+          mensagem={`${paraDesativar.nome} perderá o acesso ao Park Flash. Você pode reativar depois.`}
+          aoConfirmar={confirmarDesativacao} aoCancelar={() => setParaDesativar(null)} />
+      )}
+
+      {paraReativar && (
+        <Modal titulo={`Reativar ${paraReativar.nome}`} aoFechar={() => { if (!reativandoRef.current) setParaReativar(null); }}>
+          <p>{paraReativar.nome} volta a entrar no Park Flash com o mesmo e-mail ({paraReativar.email}) e o mesmo nível de acesso.</p>
+          {paraReativar.nivel === 'Sócio' && (
+            <p className="card-usuario__escopo">Depois de reativar, abra Editar e escolha de novo qual sócio é este login.</p>
+          )}
+          <div className="modal-form__acoes">
+            <button type="button" className="pf-btn pf-btn--ghost" disabled={reativando} onClick={() => setParaReativar(null)}>Cancelar</button>
+            <button type="button" className="pf-btn pf-btn--primary" disabled={reativando} onClick={confirmarReativacao}>
+              {reativando ? 'Reativando…' : 'Reativar'}
+            </button>
+          </div>
+        </Modal>
       )}
     </pf-usuarios>
   );

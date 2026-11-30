@@ -1,4 +1,4 @@
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CabecalhoPagina } from '../../compartilhado/CabecalhoPagina';
 import { Confirmar } from '../../compartilhado/Confirmar';
@@ -59,26 +59,39 @@ export default function Manobristas() {
   const [paraDesativar, setParaDesativar] = useState<Manobrista | null>(null);
   const [paraExcluir, setParaExcluir] = useState<Manobrista | null>(null);
   const [recusada, setRecusada] = useState<{ manobrista: Manobrista; mensagem: string } | null>(null);
+  /** Trava contra dois toques: o estado mostra "Salvando…" e o ref barra o reenvio antes do novo render. */
+  const [salvando, setSalvando] = useState(false);
+  const salvandoRef = useRef(false);
   const f = useFormulario(
     { nome: '', telefone: '', cpf: '', tipoPix: 'CPF' as TipoPix, chavePix: '', ativo: true, observacoes: '' },
     (v) => ({ nome: !v.nome, telefone: !telefoneValido(v.telefone), cpf: !cpfValido(v.cpf), observacoes: v.observacoes.length > 500 }),
   );
+  const [valoresIniciais, setValoresIniciais] = useState(f.valores);
+  /** Algo foi digitado desde que o formulário abriu (para perguntar antes de descartar). */
+  const formularioSujo = formAberto && JSON.stringify(f.valores) !== JSON.stringify(valoresIniciais);
 
   function abrir(manobrista?: Manobrista) {
     setEditando(manobrista ?? null);
-    f.resetar({
+    const valores = {
       nome: manobrista?.nome ?? '', telefone: manobrista?.telefone ?? '', cpf: manobrista?.cpf ?? '',
-      tipoPix: 'CPF', chavePix: '', ativo: manobrista?.ativo ?? true, observacoes: manobrista?.observacoes ?? '',
-    });
+      tipoPix: 'CPF' as TipoPix, chavePix: '', ativo: manobrista?.ativo ?? true, observacoes: manobrista?.observacoes ?? '',
+    };
+    f.resetar(valores);
+    setValoresIniciais(valores);
     setFormAberto(true);
   }
 
+  const fecharFormulario = () => { if (!salvandoRef.current) setFormAberto(false); };
+
   async function salvar(evento: FormEvent) {
     evento.preventDefault();
+    if (salvandoRef.current) return;
     if (!f.valido) {
       f.tocarTodos();
       return;
     }
+    salvandoRef.current = true;
+    setSalvando(true);
     try {
       const { tipoPix, chavePix, ...cadastro } = f.valores;
       await manobristasServico.salvarManobrista({
@@ -90,6 +103,10 @@ export default function Manobristas() {
       avisos.sucesso('Manobrista salvo.');
     } catch (erro) {
       avisos.erro(erro);
+      reagir('erroAoSalvar');
+    } finally {
+      salvandoRef.current = false;
+      setSalvando(false);
     }
   }
 
@@ -162,6 +179,9 @@ export default function Manobristas() {
                 <div className="card-mano__acoes">
                   <Link className="acao" to={fichasDe(m.id, mes, ano)} aria-label={`Ver fichas de ${m.nome}`}>Ver fichas</Link>
                   {podeGerenciar && <button type="button" className="acao" onClick={() => abrir(m)} aria-label={`Editar ${m.nome}`}>Editar</button>}
+                  {podeGerenciar && m.ativo !== false && (
+                    <button type="button" className="acao acao--danger" onClick={() => setParaDesativar(m)} aria-label={`Desativar ${m.nome}`}>Desativar</button>
+                  )}
                   {podeGerenciar && <button type="button" className="acao acao--danger" onClick={() => setParaExcluir(m)} aria-label={`Excluir ${m.nome}`}>Excluir</button>}
                 </div>
               </article>
@@ -213,9 +233,10 @@ export default function Manobristas() {
         <Paginacao pagina={paginacao.pagina} paginas={paginacao.paginas} aoSelecionar={paginacao.setPagina} />
       </div>
 
+      {/* TODO integrar: <Modal sujo={formularioSujo}> */}
       {formAberto && (
-        <Modal titulo={editando ? 'Editar manobrista' : 'Novo manobrista'} aoFechar={() => setFormAberto(false)}>
-          <form className="modal-form" onSubmit={salvar} noValidate>
+        <Modal titulo={editando ? 'Editar manobrista' : 'Novo manobrista'} aoFechar={fecharFormulario}>
+          <form className="modal-form" onSubmit={salvar} noValidate data-sujo={formularioSujo || undefined}>
             <div className="pf-field">
               <label className="pf-label" htmlFor="m-nome">Nome</label>
               <input id="m-nome" type="text" {...f.campo('nome')} />
@@ -262,15 +283,16 @@ export default function Manobristas() {
               </Link>
             )}
             <div className="modal-form__acoes">
-              <button type="button" className="pf-btn pf-btn--ghost" onClick={() => setFormAberto(false)}>Cancelar</button>
-              <button type="submit" className="pf-btn pf-btn--primary">Salvar</button>
+              <button type="button" className="pf-btn pf-btn--ghost" disabled={salvando} onClick={fecharFormulario}>Cancelar</button>
+              <button type="submit" className="pf-btn pf-btn--primary" disabled={salvando} aria-busy={salvando || undefined}>{salvando ? 'Salvando…' : 'Salvar'}</button>
             </div>
           </form>
         </Modal>
       )}
 
       {paraDesativar && (
-        <Confirmar mensagem={`${paraDesativar.nome} ficará indisponível para novos lançamentos e escalas. O histórico será preservado.`}
+        <Confirmar titulo={`Desativar ${paraDesativar.nome}`} rotuloConfirmar="Desativar"
+          mensagem={`${paraDesativar.nome} ficará indisponível para novos lançamentos e escalas. O histórico será preservado.`}
           aoConfirmar={confirmarDesativacao} aoCancelar={() => setParaDesativar(null)} />
       )}
 

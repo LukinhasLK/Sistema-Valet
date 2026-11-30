@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useRef, useState } from 'react';
 import { CabecalhoPagina } from '../../compartilhado/CabecalhoPagina';
 import { Confirmar } from '../../compartilhado/Confirmar';
 import { HistoricoAdministrativo } from '../../compartilhado/HistoricoAdministrativo';
@@ -24,31 +24,48 @@ export default function Unidades() {
   const [paraDesativar, setParaDesativar] = useState<Unidade | null>(null);
   const [paraExcluir, setParaExcluir] = useState<Unidade | null>(null);
   const [recusada, setRecusada] = useState<{ unidade: Unidade; mensagem: string } | null>(null);
+  /** Trava contra dois toques: o estado mostra "Salvando…" e o ref barra o reenvio antes do novo render. */
+  const [salvando, setSalvando] = useState(false);
+  const salvandoRef = useRef(false);
   const f = useFormulario({ nome: '', endereco: '', telefone: '', ativa: true, googleCalendarId: '' }, (v) => ({
     nome: !v.nome,
     endereco: !v.endereco,
     telefone: !telefoneValido(v.telefone),
     googleCalendarId: !idAgendaGoogleValido(v.googleCalendarId),
   }));
+  const [valoresIniciais, setValoresIniciais] = useState(f.valores);
+  /** Algo foi digitado desde que o formulário abriu (para perguntar antes de descartar). */
+  const formularioSujo = formAberto && JSON.stringify(f.valores) !== JSON.stringify(valoresIniciais);
 
   function abrir(unidade?: Unidade) {
     setEditando(unidade ?? null);
-    f.resetar({ nome: unidade?.nome ?? '', endereco: unidade?.endereco ?? '', telefone: unidade?.telefone ?? '', ativa: unidade?.ativa ?? true, googleCalendarId: unidade?.googleCalendarId ?? '' });
+    const valores = { nome: unidade?.nome ?? '', endereco: unidade?.endereco ?? '', telefone: unidade?.telefone ?? '', ativa: unidade?.ativa ?? true, googleCalendarId: unidade?.googleCalendarId ?? '' };
+    f.resetar(valores);
+    setValoresIniciais(valores);
     setFormAberto(true);
   }
 
+  const fecharFormulario = () => { if (!salvandoRef.current) setFormAberto(false); };
+
   async function salvar(evento: FormEvent) {
     evento.preventDefault();
+    if (salvandoRef.current) return;
     if (!f.valido) {
       f.tocarTodos();
       return;
     }
+    salvandoRef.current = true;
+    setSalvando(true);
     try {
       await unidadesServico.salvarUnidade({ ...f.valores, googleCalendarId: f.valores.googleCalendarId.trim() || null, id: editando?.id });
       setFormAberto(false);
       avisos.sucesso('Unidade salva.');
     } catch (erro) {
       avisos.erro(erro);
+      reagir('erroAoSalvar');
+    } finally {
+      salvandoRef.current = false;
+      setSalvando(false);
     }
   }
 
@@ -118,6 +135,9 @@ export default function Unidades() {
                   <button type="button" className="card-unidade__editar" onClick={() => abrir(u)} aria-label={`Editar ${u.nome}`}>
                     <Icone nome="editar" tamanho={18} />
                   </button>
+                  {u.ativa !== false && (
+                    <button type="button" className="acao acao--danger" onClick={() => setParaDesativar(u)} aria-label={`Desativar ${u.nome}`}>Desativar</button>
+                  )}
                   <button type="button" className="acao acao--danger" onClick={() => setParaExcluir(u)} aria-label={`Excluir ${u.nome}`}>Excluir</button>
                 </div>
               </article>
@@ -152,9 +172,10 @@ export default function Unidades() {
         )}
       </div>
 
+      {/* TODO integrar: <Modal sujo={formularioSujo}> */}
       {formAberto && (
-        <Modal titulo={editando ? 'Editar unidade' : 'Nova unidade'} aoFechar={() => setFormAberto(false)}>
-          <form className="modal-form" onSubmit={salvar} noValidate>
+        <Modal titulo={editando ? 'Editar unidade' : 'Nova unidade'} aoFechar={fecharFormulario}>
+          <form className="modal-form" onSubmit={salvar} noValidate data-sujo={formularioSujo || undefined}>
             <div className="pf-field">
               <label className="pf-label" htmlFor="u-nome">Nome</label>
               <input id="u-nome" type="text" {...f.campo('nome')} />
@@ -187,15 +208,16 @@ export default function Unidades() {
               </>
             )}
             <div className="modal-form__acoes">
-              <button type="button" className="pf-btn pf-btn--ghost" onClick={() => setFormAberto(false)}>Cancelar</button>
-              <button type="submit" className="pf-btn pf-btn--primary">Salvar</button>
+              <button type="button" className="pf-btn pf-btn--ghost" disabled={salvando} onClick={fecharFormulario}>Cancelar</button>
+              <button type="submit" className="pf-btn pf-btn--primary" disabled={salvando} aria-busy={salvando || undefined}>{salvando ? 'Salvando…' : 'Salvar'}</button>
             </div>
           </form>
         </Modal>
       )}
 
       {paraDesativar && (
-        <Confirmar mensagem={`${paraDesativar.nome} ficará indisponível para novos lançamentos. O histórico será preservado.`}
+        <Confirmar titulo={`Desativar ${paraDesativar.nome}`} rotuloConfirmar="Desativar"
+          mensagem={`${paraDesativar.nome} ficará indisponível para novos lançamentos. O histórico será preservado.`}
           aoConfirmar={confirmarDesativacao} aoCancelar={() => setParaDesativar(null)} />
       )}
 
