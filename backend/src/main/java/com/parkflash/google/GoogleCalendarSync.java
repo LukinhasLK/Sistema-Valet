@@ -24,8 +24,9 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Publica no Google Calendar, em mão única, os eventos e escalas do Park Flash (uma agenda por unidade).
- * Roda depois do commit e fora da thread do usuário: se o Google falhar, o item fica com
- * google_pendente = TRUE e o reenvio periódico tenta de novo. Nada disso pode quebrar o fluxo do usuário.
+ * O AgendaService grava google_pendente = TRUE na mesma transação do salvamento; o envio roda depois do commit e fora
+ * da thread do usuário e só limpa a marca quando consegue. Se o Google falhar, a integração estiver desligada ou o app
+ * reiniciar antes do envio, o reenvio periódico tenta de novo. Nada disso pode quebrar o fluxo do usuário.
  */
 @Component
 public class GoogleCalendarSync {
@@ -75,7 +76,8 @@ public class GoogleCalendarSync {
         for (TipoItemAgenda tipo : TipoItemAgenda.values()) {
             var ids = pendentes(tipo, cursor.getOrDefault(tipo, 0L), LOTE);
             ids.forEach(id -> sincronizar(tipo, id));
-            cursor.put(tipo, ids.isEmpty() ? 0L : ids.get(ids.size() - 1));
+            // Lote incompleto = chegou ao fim da tabela: a próxima rodada recomeça do início, sem pular ninguém.
+            cursor.put(tipo, ids.size() < LOTE ? 0L : ids.get(ids.size() - 1));
         }
     }
 

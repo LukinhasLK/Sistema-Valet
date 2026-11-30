@@ -119,6 +119,7 @@ public class AgendaService {
                 .param("obs", pedido.observacoes(), Types.VARCHAR);
         long salvo = salvar(id, comando);
         // Cancelar também passa por aqui (situação CANCELADO). O Google só é tocado depois do commit.
+        marcarPendenteNoGoogle(TipoItemAgenda.EVENTO, salvo);
         eventos.publishEvent(new ItemAgendaAlterado(TipoItemAgenda.EVENTO, salvo));
         return buscarEvento(salvo, false);
     }
@@ -185,6 +186,7 @@ public class AgendaService {
                 .param("equipe", equipe.stream().map(String::valueOf).collect(Collectors.joining(",")))
                 .param("evento", pedido.eventoId(), Types.BIGINT).param("responsavel", pedido.responsavel().strip())
                 .param("obs", pedido.observacoes(), Types.VARCHAR).update();
+        marcarPendenteNoGoogle(TipoItemAgenda.ESCALA, salvo);
         eventos.publishEvent(new ItemAgendaAlterado(TipoItemAgenda.ESCALA, salvo));
         var depois = buscarEscala(salvo, false);
         if (atual != null && (!atual.equals(depois) || !new HashSet<>(antes).equals(new HashSet<>(equipe)))) {
@@ -235,6 +237,18 @@ public class AgendaService {
         }
         return jdbc.sql(sql + " ORDER BY inicio DESC, id DESC LIMIT 50 OFFSET :inicioPagina")
                 .params(params).param("inicioPagina", (long) pagina * 50);
+    }
+
+    /**
+     * Marca o item para o Google na mesma transação do salvamento, quando a unidade tem agenda (ou o item já foi
+     * publicado e precisa sair de lá), esteja a integração ligada ou não. O envio depois do commit só limpa a marca
+     * quando consegue; se a integração estiver desligada ou o app reiniciar antes, o reenvio periódico leva o item.
+     */
+    private void marcarPendenteNoGoogle(TipoItemAgenda tipo, long id) {
+        jdbc.sql("UPDATE " + tipo.tabela + " SET google_pendente = TRUE WHERE id = :id AND (google_calendar_publicado IS NOT NULL"
+                        + " OR EXISTS (SELECT 1 FROM unidade u WHERE u.id = " + tipo.tabela + ".unidade_id"
+                        + " AND u.google_calendar_id IS NOT NULL AND TRIM(u.google_calendar_id) <> ''))")
+                .param("id", id).update();
     }
 
     private static long salvar(Long id, JdbcClient.StatementSpec comando) {

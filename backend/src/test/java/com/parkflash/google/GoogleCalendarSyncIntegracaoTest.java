@@ -20,10 +20,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.io.IOException;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
@@ -197,5 +199,65 @@ class GoogleCalendarSyncIntegracaoTest {
         assertThat(pendente("evento", passado)).isFalse();
         assertThat(pendente("evento", cancelado)).isFalse();
         assertThat(eventosRegistrados.stream(UnidadeAgendaAlterada.class)).hasSize(1);
+    }
+
+    private AgendaDto.Evento pedidoEvento(long unidade) {
+        return new AgendaDto.Evento(null, unidade, "Gala", "Ana", "Salão", LocalDateTime.of(2031, 7, 1, 18, 0),
+                LocalDateTime.of(2031, 7, 1, 23, 0), 10, 20, 2, "Rui", null, null, AgendaDto.SituacaoEvento.CONFIRMADO, null);
+    }
+
+    @Test
+    void salvarMarcaPendenteNaMesmaTransacaoMesmoComIntegracaoDesligadaEOReenvioEnvia() throws Exception {
+        when(google.ativo()).thenReturn(false);
+        var acesso = new AcessoUnidades(true, Set.of());
+        long comAgenda = agenda.salvarEvento(null, pedidoEvento(1), acesso).id();
+        long semAgenda = agenda.salvarEvento(null, pedidoEvento(2), acesso).id();
+        var ator = new com.parkflash.seguranca.UsuarioLogado(1L, "dono", com.parkflash.dominio.NivelAcesso.PROPRIETARIO, Set.of());
+        long manobrista = jdbc.sql("SELECT MIN(id) FROM manobrista WHERE ativo = TRUE").query(Long.class).single();
+        long escala = agenda.salvarEscala(null, new AgendaDto.EscalaPedido(1L, null, LocalDateTime.of(2031, 7, 2, 17, 0),
+                LocalDateTime.of(2031, 7, 2, 23, 0), "Rui", AgendaDto.SituacaoEscala.CONFIRMADA, null, List.of(manobrista)), ator).id();
+
+        assertThat(pendente("evento", comAgenda)).isTrue();
+        assertThat(pendente("escala", escala)).isTrue();
+        assertThat(pendente("evento", semAgenda)).isFalse();
+        verify(google, never()).inserirOuAtualizar(any(), any());
+
+        // ligada (ou depois de reiniciar), o reenvio leva o item e limpa a marca
+        when(google.ativo()).thenReturn(true);
+        sync.reenviarPendentes();
+        verify(google).inserirOuAtualizar(eq(AGENDA_A), argThat(e -> e.getId().equals("parkflashevento" + comAgenda)));
+        verify(google).inserirOuAtualizar(eq(AGENDA_A), argThat(e -> e.getId().equals("parkflashescala" + escala)));
+        assertThat(pendente("evento", comAgenda)).isFalse();
+        assertThat(pendente("escala", escala)).isFalse();
+    }
+
+    @Test
+    void itemPublicadoQueMudaParaUnidadeSemAgendaTambemFicaPendenteParaSairDoGoogle() {
+        var acesso = new AcessoUnidades(true, Set.of());
+        var criado = agenda.salvarEvento(null, pedidoEvento(1), acesso);
+        sync.sincronizar(TipoItemAgenda.EVENTO, criado.id());
+        assertThat(pendente("evento", criado.id())).isFalse();
+        var pedido = pedidoEvento(2);
+        agenda.salvarEvento(criado.id(), new AgendaDto.Evento(criado.id(), 2L, pedido.nome(), pedido.contratante(),
+                pedido.local(), pedido.inicio(), pedido.fim(), 10, 20, 2, "Rui", null, null, pedido.situacao(), null), acesso);
+        assertThat(pendente("evento", criado.id())).isTrue();
+    }
+
+    @Test
+    void reenvioComLoteIncompletoRecomecaDoInicioNaRodadaSeguinte() throws Exception {
+        long primeiro = novoEvento(1);
+        long segundo = novoEvento(1);
+        jdbc.sql("UPDATE evento SET google_pendente = TRUE WHERE id IN (:ids)").param("ids", List.of(primeiro, segundo)).update();
+        doThrow(new IOException("sem rede")).when(google)
+                .inserirOuAtualizar(eq(AGENDA_A), argThat(e -> e != null && e.getId().equals("parkflashevento" + primeiro)));
+
+        sync.reenviarPendentes();
+        assertThat(pendente("evento", primeiro)).isTrue();
+        assertThat(pendente("evento", segundo)).isFalse();
+
+        // antes o cursor parava no último id do lote e a rodada seguinte não via nada; agora tenta o primeiro de novo
+        doNothing().when(google).inserirOuAtualizar(any(), any());
+        sync.reenviarPendentes();
+        assertThat(pendente("evento", primeiro)).isFalse();
     }
 }
