@@ -129,6 +129,14 @@ public class FichaService {
         acesso.exigir(pedido.unidadeId());
         exigirEdicao(ficha);
         verificarDiariasReconhecidas(id, ficha, pedido);
+        if (!ficha.getData().equals(pedido.data())) {
+            exigirMesmoLadoDoCorte(ficha.getData(), pedido.data(), () -> {
+                var reconhecidos = new HashSet<>(jdbc.sql("SELECT manobrista_id FROM diaria_a_pagar WHERE ficha_id = :id")
+                        .param("id", id).query(Long.class).list());
+                return Objects.requireNonNullElse(pedido.manobristas(), List.<ManobristaFichaDto>of()).stream()
+                        .anyMatch(m -> m.diaria().signum() > 0 && !reconhecidos.contains(m.manobristaId()));
+            });
+        }
         if (fichas.existsByDataAndUnidadeIdAndTurnoAndIdNot(pedido.data(), pedido.unidadeId(), pedido.turno(), id)) {
             throw duplicada();
         }
@@ -162,28 +170,11 @@ public class FichaService {
         if (novaData.equals(dataAntiga) && novoTurno == turnoAntigo) {
             throw new RegraInvalidaException("A nova data e o turno são iguais aos atuais.");
         }
-        var corte = jdbc.sql("SELECT data_corte FROM controle_diarias_inicio WHERE id = 1")
-                .query(java.time.LocalDate.class).optional().orElse(null);
-        // O corte só importa para diárias ainda NÃO reconhecidas: as já reconhecidas (e pagas) andam junto com a ficha
-        // e continuam no financeiro. Cruzar o corte com diária não reconhecida faria ela sumir da conferência
-        // (indo para antes) ou virar pendência de surpresa (vindo de antes).
-        boolean cruzaCorte = corte != null && (novaData.isBefore(corte) != dataAntiga.isBefore(corte));
-        if (cruzaCorte) {
-            boolean semDiaria = jdbc.sql("""
-                    SELECT EXISTS (SELECT 1 FROM ficha_manobrista fm WHERE fm.ficha_id = :id AND fm.diaria > 0
-                      AND NOT EXISTS (SELECT 1 FROM diaria_a_pagar d WHERE d.ficha_id = fm.ficha_id
-                                      AND d.manobrista_id = fm.manobrista_id))
-                    """).param("id", id).query(Boolean.class).single();
-            if (semDiaria && novaData.isBefore(corte)) {
-                throw new RegraInvalidaException("Esta ficha tem manobristas com diária ainda não reconhecida. Antes de "
-                        + br(corte) + " o sistema não controla diárias, e elas sumiriam da conferência. "
-                        + "Reconheça as diárias em Pagamentos de manobristas e corrija a data depois.");
-            }
-            if (semDiaria) {
-                throw new RegraInvalidaException("Esta ficha é anterior ao início do controle de diárias e tem manobristas sem diária reconhecida; "
-                        + "mover para depois de " + br(corte) + " criaria pendências de pagamento. Mantenha a data antes do início do controle.");
-            }
-        }
+        exigirMesmoLadoDoCorte(dataAntiga, novaData, () -> jdbc.sql("""
+                SELECT EXISTS (SELECT 1 FROM ficha_manobrista fm WHERE fm.ficha_id = :id AND fm.diaria > 0
+                  AND NOT EXISTS (SELECT 1 FROM diaria_a_pagar d WHERE d.ficha_id = fm.ficha_id
+                                  AND d.manobrista_id = fm.manobrista_id))
+                """).param("id", id).query(Boolean.class).single());
         boolean ocupado = jdbc.sql("""
                 SELECT EXISTS (SELECT 1 FROM ficha WHERE data = :data AND unidade_id = :unidade
                                AND turno = :turno AND vigente = TRUE AND id <> :id)
@@ -214,6 +205,28 @@ public class FichaService {
         var mesNovo = java.time.YearMonth.from(novaData);
         List<String> meses = mesAntigo.equals(mesNovo) ? List.of() : List.of(mesAntigo.toString(), mesNovo.toString());
         return FichaResponse.de(ficha).comMesesAfetados(meses);
+    }
+
+    /**
+     * Protege o início do controle de diárias ao mudar a data da ficha (em Corrigir data e na edição).
+     * O corte só importa para diárias ainda NÃO reconhecidas: as já reconhecidas (e pagas) andam junto com a ficha
+     * e continuam no financeiro. Cruzar o corte com diária não reconhecida faria ela sumir da conferência
+     * (indo para antes) ou virar pendência de surpresa (vindo de antes).
+     *
+     * @param temDiariaNaoReconhecida só é consultado quando a mudança cruza o corte
+     */
+    private void exigirMesmoLadoDoCorte(java.time.LocalDate dataAntiga, java.time.LocalDate novaData,
+                                        java.util.function.BooleanSupplier temDiariaNaoReconhecida) {
+        var corte = inicioControleDiarias();
+        boolean cruzaCorte = corte != null && (novaData.isBefore(corte) != dataAntiga.isBefore(corte));
+        if (!cruzaCorte || !temDiariaNaoReconhecida.getAsBoolean()) return;
+        if (novaData.isBefore(corte)) {
+            throw new RegraInvalidaException("Esta ficha tem manobristas com diária ainda não reconhecida. Antes de "
+                    + br(corte) + " o sistema não controla diárias, e elas sumiriam da conferência. "
+                    + "Reconheça as diárias em Pagamentos de manobristas e corrija a data depois.");
+        }
+        throw new RegraInvalidaException("Esta ficha é anterior ao início do controle de diárias e tem manobristas sem diária reconhecida; "
+                + "mover para depois de " + br(corte) + " criaria pendências de pagamento. Mantenha a data antes do início do controle.");
     }
 
     /**

@@ -126,4 +126,50 @@ class RevisaoFichasIntegracaoTest {
         assertThat(jdbc.sql("SELECT modalidade_custo FROM ficha_manobrista WHERE ficha_id = :f AND manobrista_id = :m")
                 .param("f", f).param("m", b).query(String.class).single()).isEqualTo("VALOR_FIXO_POR_MANOBRA");
     }
+
+    // ------------------------------------------------------------------ 2. corte do controle de diárias na edição
+
+    @Test
+    void editarADataNaoCruzaOInicioDoControleComDiariaNaoReconhecida() throws Exception {
+        String dono = login(DONO);
+        LocalDate inicio = hoje.minusDays(3);
+        corte(inicio);
+        long un = unidade(dono);
+        long a = manobrista(dono);
+
+        // depois do corte, com diária ainda não reconhecida: não pode ir para antes
+        long depois = criar("/api/fichas", ficha(hoje, un, linha(a, null)), dono);
+        mvc.perform(com(put("/api/fichas/" + depois), dono).content(ficha(hoje.minusDays(5), un, linha(a, null))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.mensagem").value(org.hamcrest.Matchers.allOf(
+                        org.hamcrest.Matchers.containsString("diária ainda não reconhecida"),
+                        org.hamcrest.Matchers.containsString(br(inicio)))));
+        assertThat(jdbc.sql("SELECT data FROM ficha WHERE id = :f").param("f", depois).query(LocalDate.class).single())
+                .isEqualTo(hoje);
+        // do mesmo lado do corte continua livre
+        mvc.perform(com(put("/api/fichas/" + depois), dono).content(ficha(hoje.minusDays(1), un, linha(a, null))))
+                .andExpect(status().isOk());
+
+        // antes do corte, com diária: não pode vir para depois
+        long antes = criar("/api/fichas", ficha(hoje.minusDays(10), un, linha(a, null)), dono);
+        mvc.perform(com(put("/api/fichas/" + antes), dono).content(ficha(hoje.minusDays(2), un, linha(a, null))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.mensagem").value(org.hamcrest.Matchers.containsString("criaria pendências de pagamento")));
+        // sem diária na nova equipe, pode
+        String semDiaria = "{\"manobristaId\":" + a + ",\"diaria\":0}";
+        mvc.perform(com(put("/api/fichas/" + antes), dono).content(ficha(hoje.minusDays(2), un, semDiaria)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void corrigirDataContinuaProtegendoOInicioDoControle() throws Exception {
+        String dono = login(DONO);
+        corte(hoje.minusDays(3));
+        long un = unidade(dono);
+        long f = criar("/api/fichas", ficha(hoje, un, linha(manobrista(dono), null)), dono);
+        mvc.perform(com(post("/api/fichas/" + f + "/correcao-data"), dono)
+                        .content("{\"data\":\"" + hoje.minusDays(5) + "\",\"motivo\":\"Lançada no dia errado\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.mensagem").value(org.hamcrest.Matchers.containsString("diária ainda não reconhecida")));
+    }
 }
