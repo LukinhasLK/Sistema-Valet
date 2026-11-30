@@ -164,7 +164,7 @@ export default function GoogleCalendar() {
           <section id="demonstracao" className="gc__bloco" aria-labelledby="gc-demo">
             <div className="secao__cabeca">
               <h2 id="gc-demo">Veja como chega ao seu celular</h2>
-              <p>Quatro passos, do evento ao celular, com dados fictícios. A demonstração roda sozinha; pause quando quiser.</p>
+              <p>Quatro passos, do evento ao celular, com dados fictícios. A demonstração roda sozinha.</p>
             </div>
             <div ref={reservaDemo} className="gc-demo-reserva">
               {demoMontada && (

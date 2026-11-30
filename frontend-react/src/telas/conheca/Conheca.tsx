@@ -225,7 +225,7 @@ export default function Conheca() {
             <div className="secao__cabeca" data-item>
               <p className="sobre">Como funciona</p>
               <h2>Do lançamento ao pagamento da equipe</h2>
-              <p>Sete cenas curtas, com dados fictícios. A apresentação roda sozinha; pause quando quiser.</p>
+              <p>Sete cenas curtas, com dados fictícios. A apresentação roda sozinha.</p>
             </div>
             <div ref={reservaDemo} className="apresentacao-reserva">
               {demoMontada && (
