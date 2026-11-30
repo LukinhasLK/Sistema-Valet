@@ -104,6 +104,10 @@ const doCampoDinheiro = (texto: string) => (texto === '' ? null : Number(texto))
 const valorMonetario = (v: number | null) => v === null || (v >= 0 && v <= 9999999999.99 && /^\d+(\.\d{1,2})?$/.test(String(v)));
 const naoNegativo = (v: number | null) => v === null || v >= 0;
 
+/** Situações que registram o pagamento no dia (o servidor recusa com data futura). */
+const PAGO_NO_DIA = new Set(['PIX', 'DINHEIRO', 'TRANSFERENCIA', 'OUTRA']);
+export const TEXTO_PAGO_DATA_FUTURA = 'Com data futura, marque "Falta pagar": o pagamento só pode ser registrado quando a data chegar.';
+
 const linhaEquipeValida = (l: LinhaEquipe) =>
   l.manobristaId !== null && l.diaria !== null && l.diaria >= 0 && !(l.diaria > 0 && !l.pagamento);
 const linhaDespesaValida = (d: LinhaDespesa) => !!d.descricao && d.valor !== null && d.valor >= 0;
@@ -318,10 +322,14 @@ export default function NovaFicha() {
     ['valorDinheiro', 'valorCartao', 'valorPix', 'valorInicialCaixa', 'valorFinalCaixa', 'observacoes', 'taxaMaquininha'],
   ];
 
+  /** Ficha nova com data que ainda não chegou: salva, mas a diária só vai para a conferência quando a data chegar. */
+  const dataFutura = !emEdicao && /^\d{4}-\d{2}-\d{2}$/.test(v.data ?? '') && v.data > hojeIso();
+  const pagoComDataFutura = (l: LinhaEquipe) => dataFutura && PAGO_NO_DIA.has(l.pagamento);
+
   function etapaValida(indice: number): boolean {
     const camposOk = (CAMPOS_DA_ETAPA[indice] ?? []).every((campo) => !f.erros[campo]);
     if (indice === 1) return camposOk && !f.erros._form; // depende do validador cruzado
-    if (indice === 2) return equipe.every(linhaEquipeValida) && !manobristaRepetido;
+    if (indice === 2) return equipe.every(linhaEquipeValida) && !manobristaRepetido && !equipe.some(pagoComDataFutura);
     if (indice === 3) return camposOk && despesas.every(linhaDespesaValida);
     return camposOk;
   }
@@ -382,6 +390,7 @@ export default function NovaFicha() {
     if (linha.manobristaId === null) bloqueio('Falta escolher o manobrista.', `${alvo}:is(button, select, input)`, 2, exibido);
     else if (linha.diaria === null || linha.diaria < 0) bloqueio(`Informe o custo de ${nome ?? 'um manobrista'}.`, `${alvo}.linha__valor input`, 2, false);
     else if (!emEdicao && linha.diaria > 0 && !linha.pagamento) bloqueio(textoSemForma(nome ?? 'um manobrista'), `${alvo}.linha__pagamento :is(button, select)`, 2, exibido);
+    else if (pagoComDataFutura(linha)) bloqueio(TEXTO_PAGO_DATA_FUTURA, `${alvo}.linha__pagamento :is(button, select)`, 2, true);
   });
   if (manobristaRepetido) bloqueio('O mesmo manobrista foi escolhido mais de uma vez.', '.linha--equipe :is(button, select)', 2, true);
   (['valorDinheiro', 'valorCartao', 'valorPix', 'valorInicialCaixa', 'valorFinalCaixa', 'taxaMaquininha', 'observacoes'] as (keyof CamposFicha)[])
@@ -402,7 +411,11 @@ export default function NovaFicha() {
     avisosFala.push({ texto: textoSaldo(saldoFinal), campo: '[name="valorDinheiro"]', etapa: 3, bloqueia: false, anunciar: false });
   }
   // Data antiga ou no futuro: só na ficha nova (editar uma ficha antiga é normal).
-  const textoData = !emEdicao && v.data && !f.erros.data ? avisoDaData(v.data, hojeIso()) : null;
+  const avisoData = !emEdicao && v.data && !f.erros.data ? avisoDaData(v.data, hojeIso()) : null;
+  // Data futura: o servidor aceita (a diária entra na conferência quando a data chegar); só "pago no dia" é recusado.
+  const textoData = avisoData && dataFutura
+    ? `${avisoData} Se estiver certa, pode lançar: a diária vai para a conferência quando a data chegar.`
+    : avisoData;
   if (textoData) avisosFala.push({ texto: textoData, campo: '#data', etapa: 0, bloqueia: false });
   if (f.tocados.fichaInicio && !f.erros.fichaInicio && ultimaDaUnidade && nomeUnidadeAtual && v.fichaInicio !== null && ultimaDaUnidade.fichaFim !== v.fichaInicio) {
     avisosFala.push({ texto: textoTicketAnterior(nomeUnidadeAtual, ultimaDaUnidade.fichaFim), campo: '[name="fichaInicio"]', etapa: 1, bloqueia: false });
@@ -720,9 +733,10 @@ export default function NovaFicha() {
                           <span className="pf-label">Situação do pagamento</span>
                           <CampoSelecao className="pf-select" value={linha.pagamento} onChange={(e) => alterarLinha(linha.chave, { pagamento: e.target.value })}>
                             <option value="" disabled>Selecione a situação</option>
-                            {podeConfirmar && (
+                            {podeConfirmar && <option value="PENDENTE">Falta pagar</option>}
+                            {/* Data futura: não dá para registrar pagamento ainda (só aparece se já estava escolhido, para explicar o erro). */}
+                            {podeConfirmar && (!dataFutura || PAGO_NO_DIA.has(linha.pagamento)) && (
                               <>
-                                <option value="PENDENTE">Falta pagar</option>
                                 <option value="PIX">Pago no dia · Pix</option>
                                 <option value="DINHEIRO">Pago no dia · Dinheiro</option>
                                 <option value="TRANSFERENCIA">Pago no dia · Transferência</option>
@@ -732,6 +746,7 @@ export default function NovaFicha() {
                             <option value="CONFERIR">Deixar para conferência</option>
                           </CampoSelecao>
                           {(linha.diaria ?? 0) > 0 && !linha.pagamento && mostrarErros && <span className="pf-error">Informe se o custo foi pago.</span>}
+                          {pagoComDataFutura(linha) && <span className="pf-error">{TEXTO_PAGO_DATA_FUTURA}</span>}
                         </label>
                       )}
                       <button type="button" className="linha__remover linha__remover--equipe" aria-label="Remover manobrista"

@@ -7,7 +7,7 @@ import { fichasServico, useFichas } from '../../../nucleo/estado/fichas';
 import { useManobristas } from '../../../nucleo/estado/manobristas';
 import { useUnidades } from '../../../nucleo/estado/unidades';
 import type { Ficha, NivelAcesso } from '../../../nucleo/modelos';
-import NovaFicha from '../NovaFicha';
+import NovaFicha, { TEXTO_PAGO_DATA_FUTURA } from '../NovaFicha';
 
 // O Perdidinho de verdade (GSAP) não interessa aqui.
 vi.mock('../../../compartilhado/perdidinho/index', () => ({ PerdidinhoTardio: () => null }));
@@ -136,5 +136,30 @@ describe('NovaFicha', () => {
     abrir();
     const status = within(document.querySelector('pf-page-header')!).getByRole('status');
     expect(status.classList.contains('rascunho-salvo')).toBe(true);
+  });
+
+  it('data futura: sem "Pago no dia", explica que a diária vai para a conferência e barra pago já escolhido', async () => {
+    entrar('Gerente');
+    const adicionar = vi.spyOn(fichasServico, 'adicionar').mockResolvedValue({ id: 1 } as Ficha);
+    abrir();
+    preencher();
+    const pagamento = () => within(document.querySelector<HTMLElement>('.linha__pagamento')!).getByRole('button');
+    fireEvent.click(pagamento());
+    fireEvent.click(screen.getByRole('option', { name: 'Pago no dia · Pix' }));
+    fireEvent.change(screen.getByLabelText('Data'), { target: { value: '2099-01-10' } });
+    expect(screen.getAllByText(TEXTO_PAGO_DATA_FUTURA).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Lançar Ficha' }));
+    expect(adicionar).not.toHaveBeenCalled();
+    fireEvent.click(pagamento());
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toContain('Falta pagar');
+    fireEvent.click(screen.getByRole('option', { name: 'Falta pagar' }));
+    fireEvent.click(pagamento());
+    expect(screen.queryByRole('option', { name: 'Pago no dia · Pix' })).toBeNull();
+    fireEvent.click(screen.getByRole('option', { name: 'Falta pagar' }));
+    fireEvent.change(screen.getByLabelText('Valor em Dinheiro (R$)'), { target: { value: '1000' } }); // sem outros avisos na frente
+    expect(document.querySelector('.resumo__fala')?.textContent).toContain('a diária vai para a conferência quando a data chegar');
+    fireEvent.click(screen.getByRole('button', { name: 'Lançar Ficha' }));
+    await waitFor(() => expect(adicionar).toHaveBeenCalledTimes(1));
+    expect(adicionar.mock.calls[0][0].manobristas[0]).toMatchObject({ pagaNaFicha: false });
   });
 });
