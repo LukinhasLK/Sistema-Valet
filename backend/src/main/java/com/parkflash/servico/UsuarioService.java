@@ -96,6 +96,28 @@ public class UsuarioService {
         auditar(usuarioLogadoId, id, "DESATIVAR");
     }
 
+    /**
+     * Reativa um login desativado. O de sócio é recusado: desativar zerou o vínculo com o sócio (que pode já ter
+     * outro login), então o caminho é criar um login novo.
+     */
+    @Transactional
+    public UsuarioResponse reativar(Long id, Long usuarioLogadoId) {
+        Usuario usuario = usuarios.bloquear(id).flatMap(usuarios::findById)
+                .orElseThrow(() -> new NaoEncontradoException("Usuário não encontrado."));
+        if (usuario.isAtivo()) {
+            throw new ConflitoException("Este usuário já está ativo.");
+        }
+        if (usuario.getNivel() == NivelAcesso.SOCIO) {
+            throw new ConflitoException("Este login era de um sócio e perdeu o vínculo ao ser desativado. "
+                    + "Crie um novo login para o sócio.");
+        }
+        usuario.reativar();
+        auditoria.registrar(AuditoriaAdministrativa.Tipo.USUARIO, id, usuarioLogadoId,
+                "Situação", "Desativado", "Ativo");
+        auditar(usuarioLogadoId, id, "REATIVAR");
+        return UsuarioResponse.de(usuario);
+    }
+
     private Usuario buscar(Long id) {
         return usuarios.bloquear(id).flatMap(usuarios::findById).filter(Usuario::isAtivo).orElseThrow(() -> new NaoEncontradoException("Usuário não encontrado."));
     }
