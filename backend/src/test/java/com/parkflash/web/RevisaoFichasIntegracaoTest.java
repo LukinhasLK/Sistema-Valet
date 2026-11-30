@@ -227,4 +227,73 @@ class RevisaoFichasIntegracaoTest {
                 .andExpect(status().isOk());
         assertThat(diariasReconhecidas(f)).isEqualTo(1);
     }
+
+    // ------------------------------------------------------------------ 5. vínculo com evento
+
+    private long evento(String dono, long unidade, String nome, LocalDate dia) throws Exception {
+        return criar("/api/eventos", """
+                {"unidadeId":%d,"nome":"%s","contratante":"Teste","local":"Local de teste",
+                 "inicio":"%sT08:00:00","fim":"%sT22:00:00","veiculosPrevistos":20,
+                 "capacidade":50,"equipePrevista":2,"responsavel":"Teste","situacao":"REALIZADO"}
+                """.formatted(unidade, nome, dia, dia), dono);
+    }
+
+    private static String despesa(long unidade, LocalDate data) {
+        return "{\"unidadeId\":" + unidade + ",\"data\":\"" + data
+                + "\",\"categoria\":\"Outros\",\"descricao\":\"Despesa do evento\",\"valor\":20}";
+    }
+
+    @Test
+    void fichaEDespesaVinculadasNaoSaemDaDataNemDaUnidadeDoEvento() throws Exception {
+        String dono = login(DONO);
+        corte(hoje.minusYears(1));
+        long un = unidade(dono);
+        long outra = unidade(dono);
+        LocalDate dia = hoje.minusDays(1);
+        long ev = evento(dono, un, "Casamento", dia);
+        String esperado = "Esta ficha está vinculada ao evento \"Casamento\" de " + br(dia)
+                + ". Desvincule no financeiro do evento antes de mudar a data/unidade.";
+
+        long f = criar("/api/fichas", ficha(dia, un, linha(manobrista(dono), null)), dono);
+        for (String acao : List.of("ENVIAR", "FECHAR")) {
+            mvc.perform(com(post("/api/fichas/" + f + "/transicao"), dono).content("{\"acao\":\"" + acao + "\"}"))
+                    .andExpect(status().isOk());
+        }
+        mvc.perform(com(put("/api/eventos/" + ev + "/financeiro/FICHA/" + f), dono)).andExpect(status().isNoContent());
+
+        String correcao = "{\"data\":\"" + dia.minusDays(1) + "\",\"motivo\":\"Lançada no dia errado\"}";
+        mvc.perform(com(post("/api/fichas/" + f + "/correcao-data"), dono).content(correcao))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.mensagem").value(esperado));
+        // só trocar o turno, sem mudar a data, continua permitido
+        mvc.perform(com(post("/api/fichas/" + f + "/correcao-data"), dono)
+                        .content("{\"data\":\"" + dia + "\",\"turno\":\"dia\",\"motivo\":\"Turno lançado errado\"}"))
+                .andExpect(status().isOk());
+
+        mvc.perform(com(post("/api/fichas/" + f + "/transicao"), dono)
+                        .content("{\"acao\":\"REABRIR\",\"justificativa\":\"Revisão de teste\"}"))
+                .andExpect(status().isOk());
+        String corpo = ficha(dia, un, linha(manobrista(dono), null)).replace("\"noite\"", "\"dia\"");
+        mvc.perform(com(put("/api/fichas/" + f), dono).content(corpo.replace(dia.toString(), dia.plusDays(1).toString())))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.mensagem").value(esperado));
+        mvc.perform(com(put("/api/fichas/" + f), dono).content(corpo.replace("\"unidadeId\":" + un, "\"unidadeId\":" + outra)))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.mensagem").value(esperado));
+        mvc.perform(com(put("/api/fichas/" + f), dono).content(corpo)).andExpect(status().isOk());
+
+        long d = criar("/api/despesas", despesa(un, dia), dono);
+        mvc.perform(com(put("/api/eventos/" + ev + "/financeiro/DESPESA/" + d), dono)).andExpect(status().isNoContent());
+        String esperadoDespesa = esperado.replace("Esta ficha está vinculada", "Esta despesa está vinculada");
+        mvc.perform(com(put("/api/despesas/" + d), dono).content(despesa(un, dia.plusDays(1))))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.mensagem").value(esperadoDespesa));
+        mvc.perform(com(put("/api/despesas/" + d), dono).content(despesa(outra, dia)))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.mensagem").value(esperadoDespesa));
+        mvc.perform(com(put("/api/despesas/" + d), dono).content(despesa(un, dia).replace("\"valor\":20", "\"valor\":30")))
+                .andExpect(status().isOk());
+        assertThat(jdbc.sql("SELECT data FROM despesa WHERE id = :d").param("d", d).query(LocalDate.class).single()).isEqualTo(dia);
+
+        // desvinculado, pode mudar
+        mvc.perform(com(delete("/api/eventos/" + ev + "/financeiro/FICHA/" + f), dono)).andExpect(status().isNoContent());
+        mvc.perform(com(post("/api/fichas/" + f + "/correcao-data"), dono).content(correcao)).andExpect(status().isOk());
+        mvc.perform(com(delete("/api/eventos/" + ev + "/financeiro/DESPESA/" + d), dono)).andExpect(status().isNoContent());
+        mvc.perform(com(put("/api/despesas/" + d), dono).content(despesa(outra, dia))).andExpect(status().isOk());
+    }
 }

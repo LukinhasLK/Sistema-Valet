@@ -46,8 +46,12 @@ public class FichaService {
     private final JdbcClient jdbc;
     private final PagamentoManobristaService pagamentos;
     private final EventosNotificacao notificacoes;
+    private final EventoFinanceiroService financeiroEventos;
 
-    public FichaService(FichaRepository fichas, UnidadeRepository unidades, ManobristaRepository manobristas, JdbcClient jdbc, PagamentoManobristaService pagamentos, EventosNotificacao notificacoes) {
+    public FichaService(FichaRepository fichas, UnidadeRepository unidades, ManobristaRepository manobristas, JdbcClient jdbc,
+                        PagamentoManobristaService pagamentos, EventosNotificacao notificacoes,
+                        EventoFinanceiroService financeiroEventos) {
+        this.financeiroEventos = financeiroEventos;
         this.fichas = fichas;
         this.unidades = unidades;
         this.manobristas = manobristas;
@@ -137,6 +141,9 @@ public class FichaService {
         acesso.exigir(pedido.unidadeId());
         exigirEdicao(ficha);
         verificarDiariasReconhecidas(id, ficha, pedido);
+        if (!ficha.getData().equals(pedido.data()) || !ficha.getUnidadeId().equals(pedido.unidadeId())) {
+            financeiroEventos.exigirDentroDoEvento(EventoFinanceiroService.Registro.FICHA, id, pedido.data(), pedido.unidadeId());
+        }
         if (!ficha.getData().equals(pedido.data())) {
             exigirMesmoLadoDoCorte(ficha.getData(), pedido.data(), () -> {
                 var reconhecidos = new HashSet<>(jdbc.sql("SELECT manobrista_id FROM diaria_a_pagar WHERE ficha_id = :id")
@@ -177,6 +184,9 @@ public class FichaService {
         }
         if (novaData.equals(dataAntiga) && novoTurno == turnoAntigo) {
             throw new RegraInvalidaException("A nova data e o turno são iguais aos atuais.");
+        }
+        if (!novaData.equals(dataAntiga)) {
+            financeiroEventos.exigirDentroDoEvento(EventoFinanceiroService.Registro.FICHA, id, novaData, ficha.getUnidadeId());
         }
         exigirMesmoLadoDoCorte(dataAntiga, novaData, () -> jdbc.sql("""
                 SELECT EXISTS (SELECT 1 FROM ficha_manobrista fm WHERE fm.ficha_id = :id AND fm.diaria > 0
