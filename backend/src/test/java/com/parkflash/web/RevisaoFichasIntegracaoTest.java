@@ -1,0 +1,129 @@
+package com.parkflash.web;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.parkflash.servico.PagamentoManobristaService;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+/**
+ * Correções da revisão de fichas. Sem @Transactional: cada requisição faz commit de verdade, para o flush
+ * do Hibernate (e as restrições do banco) rodarem como em produção. Cada teste usa unidade e manobristas novos.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@TestPropertySource(properties = "spring.datasource.url=jdbc:h2:mem:parkflash-revisao-fichas;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH")
+class RevisaoFichasIntegracaoTest {
+
+    private static final String DONO = "lucasrodrigues.10@icloud.com";
+
+    private final LocalDate hoje = LocalDate.now(PagamentoManobristaService.FUSO_NEGOCIO);
+
+    @Autowired private MockMvc mvc;
+    @Autowired private ObjectMapper json;
+    @Autowired private JdbcClient jdbc;
+
+    private String login(String email) throws Exception {
+        String corpo = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"identificador\":\"" + email + "\",\"senha\":\"123456\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        return json.readTree(corpo).get("token").asText();
+    }
+
+    private static MockHttpServletRequestBuilder com(MockHttpServletRequestBuilder req, String token) {
+        return req.header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON);
+    }
+
+    private long criar(String rota, String corpo, String token) throws Exception {
+        String r = mvc.perform(com(post(rota), token).content(corpo)).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return json.readTree(r).get("id").asLong();
+    }
+
+    private long unidade(String dono) throws Exception {
+        return criar("/api/unidades", "{\"nome\":\"Unidade " + UUID.randomUUID() + "\",\"endereco\":\"Rua\"}", dono);
+    }
+
+    private long manobrista(String dono) throws Exception {
+        return criar("/api/manobristas", "{\"nome\":\"Manobrista " + UUID.randomUUID() + "\"}", dono);
+    }
+
+    private void corte(LocalDate d) {
+        jdbc.sql("UPDATE controle_diarias_inicio SET data_corte = :d WHERE id = 1").param("d", d).update();
+    }
+
+    private static String ficha(LocalDate data, long unidade, String... equipe) {
+        return """
+                {"data":"%s","unidadeId":%d,"turno":"noite","fichaInicio":0,"fichaFim":10,"taxaMaquininha":2,
+                 "valorDinheiro":500,"manobristas":[%s]}
+                """.formatted(data, unidade, String.join(",", equipe));
+    }
+
+    /** Linha da equipe; pagaNaFicha null = sem reconhecer, false = "Falta pagar", true = "pago" (PIX). */
+    private static String linha(long manobrista, Boolean paga) {
+        String extra = paga == null ? "" : paga ? ",\"pagaNaFicha\":true,\"formaPagamento\":\"PIX\"" : ",\"pagaNaFicha\":false";
+        return "{\"manobristaId\":" + manobrista + ",\"diaria\":100" + extra + "}";
+    }
+
+    private List<Long> equipeGravada(long ficha) {
+        return jdbc.sql("SELECT manobrista_id FROM ficha_manobrista WHERE ficha_id = :f ORDER BY ordem")
+                .param("f", ficha).query(Long.class).list();
+    }
+
+    private long diariasReconhecidas(long ficha) {
+        return jdbc.sql("SELECT COUNT(*) FROM diaria_a_pagar WHERE ficha_id = :f").param("f", ficha).query(Long.class).single();
+    }
+
+    private static String br(LocalDate d) { return d.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")); }
+
+    // ------------------------------------------------------------------ 1. equipe da ficha
+
+    @Test
+    void tirarOPrimeiroManobristaEReordenarAEquipeSalvamEPreservamDiariasEModalidade() throws Exception {
+        String dono = login(DONO);
+        corte(hoje.minusYears(1));
+        long un = unidade(dono);
+        long a = manobrista(dono);
+        long b = manobrista(dono);
+        long c = manobrista(dono);
+        String bPorManobra = "{\"manobristaId\":" + b + ",\"diaria\":100,\"pagaNaFicha\":false,\"modalidade\":\"VALOR_FIXO_POR_MANOBRA\"}";
+        long f = criar("/api/fichas", ficha(hoje, un, linha(a, null), bPorManobra, linha(c, false)), dono);
+        assertThat(diariasReconhecidas(f)).isEqualTo(2);
+
+        // [A,B,C] -> [B,C]: antes dava 409 por uk_ficha_manobrista
+        mvc.perform(com(put("/api/fichas/" + f), dono).content(ficha(hoje, un, linha(b, null), linha(c, null))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.manobristas.length()").value(2))
+                .andExpect(jsonPath("$.manobristas[0].manobristaId").value(b))
+                .andExpect(jsonPath("$.manobristas[0].modalidade").value("VALOR_FIXO_POR_MANOBRA"));
+        assertThat(equipeGravada(f)).containsExactly(b, c);
+
+        // inverter e depois devolver A na frente
+        mvc.perform(com(put("/api/fichas/" + f), dono).content(ficha(hoje, un, linha(c, null), linha(b, null))))
+                .andExpect(status().isOk());
+        assertThat(equipeGravada(f)).containsExactly(c, b);
+        mvc.perform(com(put("/api/fichas/" + f), dono).content(ficha(hoje, un, linha(a, null), linha(c, null), linha(b, null))))
+                .andExpect(status().isOk());
+        assertThat(equipeGravada(f)).containsExactly(a, c, b);
+
+        // as diárias reconhecidas de B e C continuam, e a modalidade de B também
+        assertThat(jdbc.sql("SELECT manobrista_id FROM diaria_a_pagar WHERE ficha_id = :f ORDER BY manobrista_id")
+                .param("f", f).query(Long.class).list()).containsExactlyInAnyOrder(b, c);
+        assertThat(jdbc.sql("SELECT modalidade_custo FROM ficha_manobrista WHERE ficha_id = :f AND manobrista_id = :m")
+                .param("f", f).param("m", b).query(String.class).single()).isEqualTo("VALOR_FIXO_POR_MANOBRA");
+    }
+}
