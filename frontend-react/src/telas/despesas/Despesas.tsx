@@ -331,6 +331,7 @@ export default function Despesas() {
         </Modal>
       )}
 
+      {/* TODO integrar: <Modal sujo={!!motivoCancelamento.trim()}> (motivo já digitado) */}
       {paraCancelar && (
         <Modal titulo="Cancelar despesa" aoFechar={() => setParaCancelar(null)}>
           <p>“{paraCancelar.descricao}” deixará de compor o resultado do período. O histórico será preservado.</p>

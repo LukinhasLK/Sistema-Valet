@@ -393,6 +393,11 @@ export default function PagamentosManobristas() {
   }
 
   const fechar = () => { if (!ocupadoRef.current) setDialogo(null); };
+  /** Algo foi digitado no diálogo aberto (para perguntar antes de descartar). */
+  const formularioSujo = dialogo?.tipo === 'conferencia' ? valor !== dialogo.candidato.custo.toFixed(2).replace('.', ',')
+    : dialogo?.tipo === 'pagamento' ? dataPagamento !== HOJE || forma !== 'PIX' || arquivo !== null
+      : dialogo?.tipo === 'anular' || dialogo?.tipo === 'estorno' ? !!motivo.trim()
+        : false;
   const alterarFiltro = (mudanca: Partial<FiltroPagamentos>) => setFiltro((f) => ({ ...f, ...mudanca }));
 
   const acoesDiaria = (d: Diaria) => (
@@ -736,9 +741,10 @@ export default function PagamentosManobristas() {
         </Modal>
       )}
 
+      {/* TODO integrar: <Modal sujo={formularioSujo}> */}
       {dialogo?.tipo === 'conferencia' && (
         <Modal titulo="Reconhecer diária" aoFechar={fechar}>
-          <form className="dialogo" onSubmit={(e) => reconhecer(e, dialogo.candidato)}>
+          <form className="dialogo" data-sujo={formularioSujo || undefined} onSubmit={(e) => reconhecer(e, dialogo.candidato)}>
             <p><strong>{dialogo.candidato.manobrista}</strong><br />
               {dialogo.candidato.unidade} · {dataBr(dialogo.candidato.data)} · Ficha #{dialogo.candidato.fichaId}</p>
             <p>Custo registrado na ficha <strong>{moeda(dialogo.candidato.custo)}</strong></p>
@@ -757,9 +763,10 @@ export default function PagamentosManobristas() {
         </Modal>
       )}
 
+      {/* TODO integrar: <Modal sujo={formularioSujo}> */}
       {dialogo?.tipo === 'pagamento' && (
         <Modal titulo="Registrar pagamento" aoFechar={fechar}>
-          <form className="dialogo" onSubmit={(e) => confirmarPagamento(e, dialogo.diarias)}>
+          <form className="dialogo" data-sujo={formularioSujo || undefined} onSubmit={(e) => confirmarPagamento(e, dialogo.diarias)}>
             <p><strong>{dialogo.diarias[0].manobrista}</strong></p>
             <ul className="itens" aria-label="Diárias selecionadas">
               {dialogo.diarias.map((d) => (
@@ -837,9 +844,10 @@ export default function PagamentosManobristas() {
         );
       })()}
 
+      {/* TODO integrar: <Modal sujo={formularioSujo}> */}
       {dialogo?.tipo === 'anular' && (
         <Modal titulo="Anular diária" aoFechar={fechar}>
-          <form className="dialogo" onSubmit={(e) => anular(e, dialogo.diaria)}>
+          <form className="dialogo" data-sujo={formularioSujo || undefined} onSubmit={(e) => anular(e, dialogo.diaria)}>
             <p><strong>{dialogo.diaria.manobrista}</strong> · {dialogo.diaria.unidade} · {dataBr(dialogo.diaria.data)} · {moeda(dialogo.diaria.devido)}</p>
             <p className="orientacao">Use quando o valor foi lançado errado. A diária sai do saldo a pagar e fica registrada com o motivo.
               Depois, corrija a ficha #{dialogo.diaria.fichaId} e reconheça a diária com o valor certo na conferência.</p>
@@ -857,9 +865,10 @@ export default function PagamentosManobristas() {
         </Modal>
       )}
 
+      {/* TODO integrar: <Modal sujo={formularioSujo}> */}
       {dialogo?.tipo === 'estorno' && (
         <Modal titulo="Estornar pagamento" aoFechar={fechar}>
-          <form className="dialogo" onSubmit={(e) => estornar(e, dialogo.pagamento)}>
+          <form className="dialogo" data-sujo={formularioSujo || undefined} onSubmit={(e) => estornar(e, dialogo.pagamento)}>
             <p>Pagamento #{dialogo.pagamento.id} · <strong>{dialogo.pagamento.manobrista}</strong> · {moeda(dialogo.pagamento.valor)}</p>
             <p className="orientacao">As diárias voltarão ao saldo a pagar e o registro original ficará no histórico. Qualquer devolução de dinheiro deve ser feita externamente.</p>
             <div className="pf-field">
