@@ -200,31 +200,29 @@ try {
   ok('Apresentação: selo de dados fictícios visível', !!(await inicio.$('[data-apresentacao] .palco__selo')));
   ok('Apresentação: nenhum campo para preencher', (await inicio.$$('#como-funciona input')).length === 0);
   const estadoApr = () => inicio.$eval('[data-apresentacao]', (e) => ({
-    tocando: e.hasAttribute('data-tocando'), pausado: e.hasAttribute('data-pausado'), botao: e.querySelector('.palco__assistir').textContent,
+    congelado: e.hasAttribute('data-congelado'), botoes: e.querySelectorAll('button').length,
     focaveis: [...e.querySelectorAll('a[href], button, input, select, textarea, [tabindex]')].map((x) => x.textContent.trim()),
   }));
   const inicial = await estadoApr();
-  ok('Apresentação: toca sozinha (botão "Pausar")', inicial.tocando && inicial.botao === 'Pausar');
-  ok('Apresentação: só a chamada e Pausar recebem foco (nada para conduzir)', inicial.focaveis.join('|') === 'Ver os planos|Pausar', inicial.focaveis.join('|'));
+  ok('Apresentação: sem nenhum botão; só a chamada recebe foco (nada para conduzir)', inicial.botoes === 0 && inicial.focaveis.join('|') === 'Ver os planos', inicial.focaveis.join('|'));
   ok('Apresentação: roteiro completo para leitores de tela (7 cenas)', (await inicio.$$('[data-apresentacao] ol.pf-sr-only li')).length === 7);
   ok('Apresentação: chamada para /planos no rodapé', (await inicio.$eval('[data-apresentacao] .palco__chamada', (a) => a.getAttribute('href')).catch(() => '')) === '/planos');
-  // Mouse em cima e clique no quadro não pausam nem param: continua rolando.
+  // Mouse em cima e clique no quadro não param nada: continua rolando.
   const quadroApr = await (await inicio.$('[data-apresentacao] .palco__quadro')).boundingBox();
   await inicio.mouse.click(quadroApr.x + quadroApr.width / 2, quadroApr.y + quadroApr.height / 2); await esp(200);
-  const aposClique = await estadoApr();
-  ok('Apresentação: mouse em cima e clique no quadro não pausam', aposClique.tocando && !aposClique.pausado && aposClique.botao === 'Pausar');
+  ok('Apresentação: mouse em cima e clique no quadro não param nada', !(await estadoApr()).congelado);
   await inicio.waitForFunction(() => document.querySelector('[data-apresentacao]')?.getAttribute('data-cena') === '2', { timeout: 15000 }).catch(() => {});
   ok('Apresentação: avança sozinha para a cena 2 com o mouse em cima', (await cenaApr()) === '2');
-  await (await inicio.$('[data-apresentacao] .palco__assistir')).click(); await esp(200);
-  const cenaPausada = await cenaApr();
-  const pausada = await estadoApr();
-  ok('Apresentação: Pausar para e vira "Assistir"', pausada.botao === 'Assistir' && !pausada.tocando);
+  // Economia: fora da tela, congela; de volta, segue de onde parou.
+  await inicio.evaluate(() => window.scrollTo(0, 0)); await esp(300);
+  const cenaFora = await cenaApr();
+  ok('Apresentação: fora da tela, congela', (await estadoApr()).congelado);
   await esp(9000);
-  ok('Apresentação: pausada, não avança', (await cenaApr()) === cenaPausada);
-  await (await inicio.$('[data-apresentacao] .palco__assistir')).click(); await esp(200);
-  ok('Apresentação: Assistir volta a tocar', (await estadoApr()).botao === 'Pausar');
-  await inicio.waitForFunction((c) => document.querySelector('[data-apresentacao]')?.getAttribute('data-cena') !== c, { timeout: 15000 }, cenaPausada).catch(() => {});
-  ok('Apresentação: retomada, segue para a próxima cena', (await cenaApr()) === String(Number(cenaPausada) + 1));
+  ok('Apresentação: fora da tela, não avança', (await cenaApr()) === cenaFora);
+  await inicio.evaluate(() => document.querySelector('#como-funciona [data-apresentacao]')?.scrollIntoView({ block: 'center' })); await esp(300);
+  ok('Apresentação: de volta à tela, descongela', !(await estadoApr()).congelado);
+  await inicio.waitForFunction((c) => document.querySelector('[data-apresentacao]')?.getAttribute('data-cena') !== c, { timeout: 15000 }, cenaFora).catch(() => {});
+  ok('Apresentação: de volta à tela, segue para a próxima cena', (await cenaApr()) === String((Number(cenaFora) % 7) + 1));
   await inicio.mouse.move(1, 1);
   inicio.off('request', vigiar);
   ok('Apresentação não chama a API', chamadasApi.length === 0, chamadasApi.join(' '));
@@ -233,7 +231,7 @@ try {
   await inicio.goto(`${BASE}/google-calendar`, { waitUntil: 'networkidle0' });
   const tituloGc = await inicio.$eval('h1', (e) => e.textContent).catch(() => '');
   ok('Página do Google Calendar', tituloGc.includes('agenda da operação'), tituloGc);
-  // Demo do Google Calendar: rola sozinha como um vídeo; o visitante só pausa.
+  // Demo do Google Calendar: rola sozinha como um vídeo, sem nenhum controle.
   await inicio.evaluate(() => document.querySelector('.gc-demo-reserva')?.scrollIntoView({ block: 'center' }));
   await inicio.waitForSelector('.dgc', { timeout: 8000 }).catch(() => {});
   const quadroGc = await (await inicio.$('.dgc .palco__quadro')).boundingBox();
@@ -241,17 +239,11 @@ try {
   await inicio.waitForFunction(() => !!document.querySelector('.dgc__evento[data-marcado]'), { timeout: 10000 }).catch(() => {});
   ok('Demo Google Calendar: rola sozinha (escolhe "Casamento Silva") mesmo com mouse e clique no palco, sem foco movido',
     (await inicio.$eval('.dgc__evento[data-marcado]', (e) => e.textContent).catch(() => '')).includes('Casamento Silva')
-    && (await inicio.$eval('.dgc', (e) => e.hasAttribute('data-tocando') && !e.hasAttribute('data-pausado')))
+    && (await inicio.$eval('.dgc', (e) => !e.hasAttribute('data-congelado')))
     && (await inicio.evaluate(() => !document.querySelector('.dgc')?.contains(document.activeElement))));
   const focaveisGc = await inicio.$eval('.dgc', (e) => [...e.querySelectorAll('a[href], button, input, select, textarea, [tabindex]')].map((x) => x.className.match(/palco__\w+/)?.[0]));
-  ok('Demo Google Calendar: nada para conduzir (só a chamada e Pausar recebem foco)', focaveisGc.join('|') === 'palco__chamada|palco__assistir', focaveisGc.join('|'));
+  ok('Demo Google Calendar: sem nenhum botão; só a chamada recebe foco (nada para conduzir)', focaveisGc.join('|') === 'palco__chamada', focaveisGc.join('|'));
   await inicio.mouse.move(1, 1);
-  ok('Demo Google Calendar: Pausar para e vira "Assistir"', await (async () => {
-    await (await inicio.$('.dgc .palco__assistir')).click(); await esp(200);
-    return (await inicio.$eval('.dgc', (e) => `${e.querySelector('.palco__assistir').textContent}|${e.hasAttribute('data-tocando')}`)) === 'Assistir|false';
-  })());
-  await (await inicio.$('.dgc .palco__assistir')).click(); await esp(200);
-  ok('Demo Google Calendar: Assistir volta a tocar', (await inicio.$eval('.dgc .palco__assistir', (e) => e.textContent)) === 'Pausar');
 
   // Com "reduzir movimento", as duas peças também rolam sozinhas (sem as animações de movimento).
   const calmo = await (await b.createBrowserContext()).newPage();
@@ -260,13 +252,13 @@ try {
   await calmo.evaluate(() => document.querySelector('#como-funciona .apresentacao-reserva')?.scrollIntoView({ block: 'center' }));
   await calmo.waitForSelector('[data-apresentacao]', { timeout: 8000 }).catch(() => {});
   await calmo.waitForFunction(() => document.querySelector('[data-apresentacao]')?.getAttribute('data-cena') === '2', { timeout: 15000 }).catch(() => {});
-  ok('Reduzir movimento: a apresentação também rola sozinha (cena 2, "Pausar")', await calmo.$eval('[data-apresentacao]', (e) => e.getAttribute('data-cena') === '2'
-    && e.hasAttribute('data-tocando') && e.querySelector('.palco__assistir').textContent === 'Pausar').catch(() => false));
+  ok('Reduzir movimento: a apresentação também rola sozinha (cena 2)', await calmo.$eval('[data-apresentacao]', (e) => e.getAttribute('data-cena') === '2'
+    && !e.hasAttribute('data-congelado')).catch(() => false));
   await calmo.goto(`${BASE}/google-calendar`, { waitUntil: 'networkidle0' });
   await calmo.evaluate(() => document.querySelector('.gc-demo-reserva')?.scrollIntoView({ block: 'center' }));
   await calmo.waitForSelector('.dgc', { timeout: 8000 }).catch(() => {});
   await calmo.waitForFunction(() => !!document.querySelector('.dgc__evento[data-marcado]'), { timeout: 10000 }).catch(() => {});
-  ok('Reduzir movimento: a demo do Google Calendar também rola sozinha', await calmo.$eval('.dgc', (e) => e.hasAttribute('data-tocando')
+  ok('Reduzir movimento: a demo do Google Calendar também rola sozinha', await calmo.$eval('.dgc', (e) => !e.hasAttribute('data-congelado')
     && !!e.querySelector('.dgc__evento[data-marcado]')).catch(() => false));
   ok('Página do Google Calendar explica iPhone e Outlook', await inicio.evaluate(() => [...document.querySelectorAll('.gc__app h3')].map((h) => h.textContent).join(',') === 'Google Calendar,iPhone,Outlook'));
   ok('Navegação da apresentação tem Planos', await inicio.evaluate(() => [...document.querySelectorAll('.topo__nav a')].some((a) => a.textContent === 'Planos')));
