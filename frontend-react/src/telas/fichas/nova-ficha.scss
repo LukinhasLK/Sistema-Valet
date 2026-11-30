@@ -153,8 +153,9 @@ pf-nova-ficha {
   padding: 10px 12px;
 }
 
-.resumo__fala { margin-top: 16px; }
 .resumo__acao { margin-top: 22px; }
+/* Fala do Perdidinho abaixo do botão: aparece sem mudar a posição dele. */
+.resumo__fala { margin-top: 16px; }
 .resumo__erro { margin-top: 10px; text-align: center; }
 
 /* Stepper mobile ---------------------------------------------------------- */
@@ -285,13 +286,43 @@ pf-nova-ficha {
   strong { color: var(--pf-text); }
 }
 .rascunho__acoes { display: flex; gap: 8px; }
+/* "Salvo neste aparelho às HH:MM": ao lado do título (desktop) ou da etapa (celular), com a altura sempre reservada:
+   aparecer não empurra o formulário (o toque não cai no vazio). */
 .rascunho-salvo {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  margin: -6px 0 12px;
+  min-height: 18px;
+  margin: 0;
   font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
   color: var(--pf-text-muted);
   pf-icon { color: var(--pf-success); }
+}
+pf-page-header .rascunho-salvo { align-self: flex-end; }
+
+.stepper__linha {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 18px;
+}
+
+/* Sem unidade liberada: explica logo na abertura. */
+.sem-unidade {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid #f0dcb8;
+  border-radius: 12px;
+  background: var(--pf-warning-soft);
+  color: var(--pf-warning-ink);
+  p { margin: 0; font-size: 14px; line-height: 1.45; color: var(--pf-text); }
+  a { color: var(--pf-blue); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+  pf-icon { flex: none; margin-top: 1px; }
 }
 }
