@@ -2,19 +2,20 @@
  * Palco do Perdidinho: a moldura comum da apresentação do /conheca (ApresentacaoPerdidinho, apr__*)
  * e da demo do /google-calendar (DemoGoogleCalendar, dgc__*). As duas peças são da mesma família:
  * cartão branco, borda --pf-border, raio 16 px, sombra suave, cabeçalho de janela com o selo,
- * o guia (Perdidinho + balão) à esquerda, o quadro à direita e os controles no rodapé.
+ * o guia (Perdidinho + balão) à esquerda, o quadro à direita e o rodapé com o progresso, a chamada e Pausar/Assistir.
+ * As duas rolam sozinhas como um vídeo: guia e quadro são só visuais (sem clique, hover nem seleção).
  *
  * Estado em data-* na raiz .palco: data-cena (1..7, apresentação), data-passo (1..4, Google Calendar),
- * data-tocando (autoplay ligado), data-pausado (ligado, mas parado por hover/foco/fora da tela/aba oculta).
- * data-ficticio marca os R$ fictícios para o e2e.
+ * data-tocando (tocando; sem ele, o visitante pausou), data-pausado (tocando, mas congelado fora da tela ou com a
+ * aba oculta). data-ficticio marca os R$ fictícios para o e2e.
  *
  * Movimento (só transform/opacity, cada um com um propósito):
  * - troca de cena/passo: o quadro novo entra com opacity + 8 px, 240 ms ease-out (continuidade:
  *   o conteúdo chega de onde o olho já está); a saída, quando existir, é mais curta: 140 ms acelerando;
- * - autoplay: o ponto ativo vira trilho e a peça desenha a linha que o preenche (orientar);
+ * - progresso: o ponto ativo vira trilho e a peça desenha a linha que o preenche no tempo da cena (orientar);
  * - progresso no celular: barra fina em scaleX, 300 ms (orientar);
- * - botões: scale(.98) em 120 ms no :active (feedback tátil).
- * Reduzir movimento: troca só com opacity em 120 ms, sem deslocamento, sem a linha do autoplay.
+ * - botões do rodapé: scale(.98) em 120 ms no :active (feedback tátil).
+ * Reduzir movimento: continua rolando; troca só com opacity em 120 ms, sem deslocamento, sem a linha.
  */
 
 $palco-curva: var(--pf-ease-out, cubic-bezier(.22, 1, .36, 1));
@@ -25,7 +26,7 @@ $palco-suave: color-mix(in srgb, var(--pf-text) 30%, var(--pf-text-muted));
 $palco-desligado: color-mix(in srgb, var(--pf-text) 15%, var(--pf-text-muted));
 
 .palco {
-  /* Intervalo do autoplay: cada peça informa o seu na própria linha (style); a linha do ponto ativo enche nesse tempo. */
+  /* Tempo da cena: cada peça informa o seu na própria linha (style); a linha do ponto ativo enche nesse tempo. */
   --palco-intervalo: 6.5s;
   --palco-coluna-guia: minmax(232px, 280px);
   --palco-fracao: 0;
@@ -45,23 +46,28 @@ $palco-desligado: color-mix(in srgb, var(--pf-text) 15%, var(--pf-text-muted));
   /* Ao trocar de passo, a moldura volta à vista abaixo do topo fixo da página. */
   scroll-margin-top: 84px;
 
-  /* Foco: anel azul opaco (5,9:1 sobre branco), mais visível que o --pf-focus translúcido. */
-  :is(button, a, input, [tabindex]):focus-visible {
+  /* Foco (só a chamada e Pausar/Assistir recebem): anel azul opaco (5,9:1 sobre branco). */
+  :is(button, a):focus-visible {
     outline: 2px solid var(--pf-blue);
     outline-offset: 2px;
     box-shadow: none;
   }
-  /* O palco inteiro recebe foco para as setas: anel por fora da borda arredondada. */
-  &:focus-visible { outline: 2px solid var(--pf-blue); outline-offset: 3px; }
 
-  .pf-btn {
+  .palco__controles .pf-btn {
     transition:
       background-color var(--pf-dur-fast) ease,
       border-color var(--pf-dur-fast) ease,
       color var(--pf-dur-fast) ease,
       transform 120ms $palco-curva;
-    &:active:not(:disabled):not([aria-disabled='true']) { transform: scale(.98); }
+    &:active { transform: scale(.98); }
   }
+}
+
+/* Guia e quadro são o "vídeo": nada ali responde ao ponteiro (sem hover, cursor de clique nem seleção). */
+.palco__guia,
+.palco__quadro {
+  pointer-events: none;
+  user-select: none;
 }
 
 /* Cabeçalho da janela ----------------------------------------------------------------------- */
@@ -70,7 +76,6 @@ $palco-desligado: color-mix(in srgb, var(--pf-text) 15%, var(--pf-text-muted));
   display: flex;
   align-items: center;
   gap: 14px;
-  /* Altura fixa (36 px do botão + 16 de respiro + 1 de borda): nada se mexe quando "Recomeçar" aparece. */
   min-height: 53px;
   padding: 8px 10px 8px 16px;
   border-bottom: 1px solid var(--pf-border);
@@ -167,7 +172,6 @@ $palco-desligado: color-mix(in srgb, var(--pf-text) 15%, var(--pf-text-muted));
 .palco__quadro[data-saindo] > *,
 .palco[data-saindo] .palco__quadro > * {
   animation: palco-sai 140ms $palco-curva-sai both;
-  pointer-events: none;
 }
 
 /* Controles ------------------------------------------------------------------------------- */
@@ -183,43 +187,24 @@ $palco-desligado: color-mix(in srgb, var(--pf-text) 15%, var(--pf-text-muted));
   background: var(--pf-surface, #fff);
 }
 
-/* Botões do rodapé: 44 px de alvo; Anterior e Próximo com largura fixa (o foco não "anda"). */
-.palco__controles .pf-btn { min-height: 44px; padding: 0 16px; }
-:is(.palco__anterior, .palco__proximo).pf-btn { flex: none; min-width: 112px; justify-content: center; }
-.palco__assistir.pf-btn { flex: none; min-width: 120px; justify-content: center; }
-/* Desabilitado com contraste AA (o padrão do .pf-btn só apaga para 50 %). */
-.palco__controles .pf-btn:is(:disabled, [aria-disabled='true']) {
-  border-color: var(--pf-border);
-  background: var(--pf-surface-alt);
-  color: $palco-desligado;
-  box-shadow: none;
-  opacity: 1;
-  cursor: default;
-}
-/* Assistindo: o botão fica "apertado" (aria-pressed), no azul suave. */
-.palco__assistir.pf-btn[aria-pressed='true'] {
+/* Rodapé: progresso à esquerda; a chamada e Pausar/Assistir à direita, com 44 px de alvo e lugar fixo
+   (o rótulo de Pausar/Assistir muda, a largura não). */
+.palco__controles .pf-btn { flex: none; min-height: 44px; padding: 0 16px; }
+.palco__chamada.pf-btn { margin-left: auto; }
+.palco__assistir.pf-btn { min-width: 120px; justify-content: center; }
+/* Pausado pelo visitante: o botão "Assistir" ganha o azul suave, para chamar de volta. */
+.palco:not([data-tocando]) .palco__assistir.pf-btn {
   border-color: rgba(24, 106, 157, .45);
   background: var(--pf-blue-soft);
   color: var(--pf-blue-press);
 }
 
-.palco__recomecar.pf-btn { min-height: 44px; padding: 0 14px; }
-.palco__controles .palco__recomecar { margin-left: auto; }
-/* No cabeçalho o botão é discreto (36 px), mas a área de toque continua com 44 px. */
-.palco__cabeca .palco__recomecar.pf-btn {
-  flex: none;
-  min-height: 36px;
-  height: 36px;
-  &::after { content: ''; position: absolute; inset: -4px 0; }
-}
-
-/* Pontos de progresso: alvo de 24 px; o ativo vira uma pílula. Servem como <li> (Google Calendar,
-   só mostram o progresso) ou <button> (apresentação, levam à cena). */
+/* Pontos de progresso (só visuais, não clicáveis): o atual vira uma pílula. */
 .palco__pontos {
   display: flex;
   flex: 1 1 auto;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 2px;
   min-width: 0;
   margin: 0;
@@ -257,28 +242,21 @@ $palco-desligado: color-mix(in srgb, var(--pf-text) 15%, var(--pf-text-muted));
   }
 
   &[data-estado='feito'] { --ponto-cor: rgba(24, 106, 157, .55); }
-  &[aria-current='step'],
   &[data-estado='atual'] {
     --ponto-cor: var(--pf-blue);
     &::before { width: 24px; }
   }
 }
 
-button.palco__ponto {
-  cursor: pointer;
-  &:hover:not([aria-current='step']) { --ponto-cor: $palco-suave; }
-  &:focus-visible { outline-offset: 0; }
-}
-
-/* Autoplay: a pílula do ponto ativo vira trilho (azul claro); a linha que a preenche é
-   desenhada pela peça (.palco__linha, abaixo). */
-.palco[data-tocando] .palco__ponto[aria-current='step'] {
+/* A pílula do ponto atual vira trilho (azul claro); a linha que a preenche é desenhada pela peça
+   (.palco__linha, abaixo). */
+.palco .palco__ponto[data-estado='atual'] {
   --ponto-cor: var(--pf-blue-soft);
   &::before { box-shadow: inset 0 0 0 1px rgba(24, 106, 157, .35); }
 }
 
-/* Linha que preenche a pílula do ponto ativo durante o autoplay (a peça a monta com key por cena/passo,
-   então recomeça do zero a cada troca). Pausada (hover, foco, fora da tela, aba oculta) congela junto com o tempo. */
+/* Linha que preenche a pílula do ponto atual no tempo da cena (a peça a monta com key por cena/passo, então
+   recomeça do zero a cada troca). Pausada (botão, fora da tela, aba oculta) congela junto com o tempo. */
 .palco__linha {
   position: absolute;
   top: 50%;
@@ -389,9 +367,22 @@ button.palco__ponto {
 
   .palco__quadro { gap: 14px; padding: 16px 16px 20px; }
 
-  .palco__controles { gap: 8px; padding: 12px; }
+  /* Rodapé em duas linhas: "3 de 7" com a barra em cima; a chamada e Pausar/Assistir embaixo, 44 px cada. */
+  .palco__controles {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'progresso progresso' 'chamada assistir';
+    gap: 10px 8px;
+    padding: 12px;
+  }
   .palco__pontos { display: none; }
-  .palco__progresso { display: block; }
+  .palco__progresso { display: block; grid-area: progresso; }
+  .palco__chamada.pf-btn { grid-area: chamada; min-width: 0; margin: 0; padding: 0 12px; }
+  .palco__assistir.pf-btn { grid-area: assistir; min-width: 104px; padding: 0 12px; }
+}
+
+@media (max-width: 400px) {
+  .palco__chamada.pf-btn svg { display: none; }
 }
 
 /* Reduzir movimento: só opacity curta; barra muda sem deslizar; sem a linha do autoplay. ----------- */
@@ -401,9 +392,9 @@ button.palco__ponto {
   .palco[data-saindo] .palco__quadro > * { animation: none; }
   .palco__progresso::after,
   .palco__ponto::before { transition: none; }
-  .palco .pf-btn:active:not(:disabled) { transform: none; }
+  .palco__controles .pf-btn:active { transform: none; }
   .palco__linha { display: none; animation: none; }
-  .palco[data-tocando] .palco__ponto[aria-current='step'] {
+  .palco .palco__ponto[data-estado='atual'] {
     --ponto-cor: var(--pf-blue);
     &::before { box-shadow: none; }
   }

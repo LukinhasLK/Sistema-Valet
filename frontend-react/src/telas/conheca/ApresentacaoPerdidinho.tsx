@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { Icone } from '../../compartilhado/Icone';
 import { moeda, numero } from '../../compartilhado/formatos';
@@ -8,16 +8,18 @@ import { Ficha } from '../../nucleo/modelos';
 import type { HumorMascote } from '../../nucleo/onboarding/mascote';
 import { calcSaldoFinal, calcTotalCarros } from '../../nucleo/servicos/calc';
 import { FichaPapel } from '../fichas/FichaPapel';
-import { usePalcoAutomatico } from './usePalcoAutomatico';
+import { tempoDeLeitura, usePalcoAutomatico } from './usePalcoAutomatico';
 import './palco-perdidinho.scss';
 import './apresentacao-perdidinho.scss';
 
 /**
- * "O turno pelo Perdidinho": sete cenas com dados fictícios, só no navegador. O visitante só assiste e navega
- * (nenhum campo). Toca sozinha ao entrar na tela (avança a cada 6,5 s e volta ao início), com pausa em hover, foco,
- * fora da tela e aba oculta; qualquer interação do visitante a para. Sem movimento reduzido ela não toca sozinha.
- * "Pausar"/"Assistir" sempre visível (WCAG 2.2.2); só a navegação do visitante é anunciada (aria-live).
- * Lógica de reprodução em usePalcoAutomatico. Estado visual em data-* na raiz (ver apresentacao-perdidinho.scss).
+ * "O turno pelo Perdidinho": sete cenas com dados fictícios, só no navegador. Rola sozinha como um vídeo, em loop,
+ * sem nada para o visitante conduzir: o único controle é Pausar/Assistir (WCAG 2.2.2), e a chamada para os planos
+ * fica fixa no rodapé. Cada cena dura o tempo de ler a fala (tempoDeLeitura, piso de 4 s). Congela fora da tela e
+ * com a aba oculta (usePalcoAutomatico). Movimento reduzido: também rola, com troca instantânea e o Perdidinho parado.
+ *
+ * Leitores de tela: o palco animado (guia e quadro) é aria-hidden e nada é anunciado nas trocas; o roteiro completo,
+ * cena por cena, fica numa lista visualmente oculta. Estado visual em data-* na raiz (ver apresentacao-perdidinho.scss).
  */
 
 const UNIDADE = 'Unidade Exemplo';
@@ -36,11 +38,16 @@ const CUSTOS = 18500;
 const FIXAS = 6500;
 const RESULTADO = RECEITA - CUSTOS - FIXAS;
 const SOCIOS = [{ nome: 'Sócio A', parte: 60 }, { nome: 'Sócio B', parte: 40 }];
-const INTERVALO_MS = 6500;
 const SAIDA_MS = 140;
 const CARIMBO_MS = 300;
 
-interface Cena { titulo: string; humor: HumorMascote; fala: string; descricao: string }
+interface Cena {
+  titulo: string; humor: HumorMascote; fala: string;
+  /** O que a miniatura mostra (vai no roteiro para leitores de tela). */
+  descricao: string;
+  /** Tempo a mais para olhar a cena, além da leitura da fala. */
+  extraMs?: number;
+}
 
 const CENAS: Cena[] = [
   { titulo: 'Lance o turno', humor: 'acenando', descricao: 'Ficha nova no celular com ticket final 1.342 e 140 carros.',
@@ -55,12 +62,13 @@ const CENAS: Cena[] = [
     fala: 'No fim do mês, o resultado vira relatório em PDF ou Excel e é dividido entre os sócios pela participação.' },
   { titulo: 'Eu aviso o que falta', humor: 'pensando', descricao: 'Painel de atenção com 2 fichas para conferir e 1 diária a pagar.',
     fala: 'Ficou ficha sem conferir ou diária sem pagar? Eu aviso no sistema, e no celular se as notificações estiverem ativadas.' },
-  { titulo: 'Fim', humor: 'comemorando', descricao: '',
+  { titulo: 'Fim', humor: 'comemorando', extraMs: 2500,
+    descricao: 'Resumo do turno: lance o turno, confira, feche o caixa, pague a equipe, veja o resultado e receba os avisos.',
     fala: 'Esse é o turno inteiro, do ticket ao pagamento. Bora ver no seu estacionamento?' },
 ];
 const TOTAL = CENAS.length;
-
-const textoDe = (n: number) => `Cena ${n} de ${TOTAL}: ${CENAS[n - 1].titulo}. ${CENAS[n - 1].fala}`;
+/** Duração de cada cena (ms): ler o título e a fala, mais o tempo extra da cena. */
+const TEMPOS = CENAS.map((c) => tempoDeLeitura(`${c.titulo} ${c.fala}`) + (c.extraMs ?? 0));
 
 function useMidia(consulta: string): boolean {
   const [vale, setVale] = useState(() => window.matchMedia(consulta).matches);
@@ -78,39 +86,20 @@ export default function ApresentacaoPerdidinho() {
   const reduzirMovimento = useMovimentoReduzido();
   const estreita = useMidia('(max-width: 640px)');
   const raiz = useRef<HTMLDivElement>(null);
-  const titulo = useRef<HTMLHeadingElement>(null);
-  const focarTitulo = useRef(false);
   const [cena, setCena] = useState(1);
   // O quadro acompanha `cena` com 140 ms de atraso: é o tempo da saída da cena anterior.
   const [cenaQuadro, setCenaQuadro] = useState(1);
-  const [anuncio, setAnuncio] = useState('');
   const [carimbou, setCarimbou] = useState(false);
-  const [miraChamada, setMiraChamada] = useState(false);
-
-  // Na reprodução automática (manual = false) nada é anunciado nem recebe foco: só a navegação do visitante.
-  const ir = useCallback((n: number, manual = true) => {
-    const alvo = Math.min(TOTAL, Math.max(1, n));
-    setCena(alvo);
-    if (manual) setAnuncio(textoDe(alvo));
-  }, []);
-  const { tocando, pausado, iniciar, parar } = usePalcoAutomatico({
-    raiz, reduzirMovimento, atraso: INTERVALO_MS, chave: cena,
-    aoPassar: () => ir(cena >= TOTAL ? 1 : cena + 1, false),
+  const { tocando, pausado, alternar } = usePalcoAutomatico({
+    raiz, atraso: TEMPOS[cena - 1], chave: cena,
+    aoPassar: () => setCena((n) => (n >= TOTAL ? 1 : n + 1)),
   });
-  const navegar = (n: number) => { parar(); ir(n); };
 
   useEffect(() => {
     if (cena === cenaQuadro) return;
     const espera = setTimeout(() => setCenaQuadro(cena), reduzirMovimento ? 0 : SAIDA_MS);
     return () => clearTimeout(espera);
   }, [cena, cenaQuadro, reduzirMovimento]);
-
-  useEffect(() => {
-    if (focarTitulo.current && cena === cenaQuadro) {
-      focarTitulo.current = false;
-      titulo.current?.focus({ preventScroll: true });
-    }
-  }, [cenaQuadro, cena]);
 
   // Momento assinatura: a ficha abre e, 300 ms depois, é carimbada. Sem movimento, já nasce fechada.
   useEffect(() => {
@@ -120,26 +109,8 @@ export default function ApresentacaoPerdidinho() {
     return () => clearTimeout(espera);
   }, [cenaQuadro, reduzirMovimento]);
 
-  const alternar = () => {
-    if (tocando) { parar(); return; }
-    if (cena >= TOTAL) ir(1, false);
-    iniciar();
-  };
-  const repetir = () => { focarTitulo.current = true; parar(); ir(1); };
-
-  const aoTeclar = (ev: KeyboardEvent<HTMLDivElement>) => {
-    const alvo = ev.target as HTMLElement;
-    if (alvo.closest('.palco__assistir')) return;
-    if (ev.altKey || ev.ctrlKey || ev.metaKey) return;
-    const destino = ev.key === 'ArrowRight' ? cena + 1 : ev.key === 'ArrowLeft' ? cena - 1 : ev.key === 'Home' ? 1 : ev.key === 'End' ? TOTAL : 0;
-    if (!destino) return;
-    ev.preventDefault();
-    navegar(destino);
-  };
-
   const dados = CENAS[cena - 1];
   const quadro = CENAS[cenaQuadro - 1];
-  const humor = cena === TOTAL && miraChamada ? 'feliz' : dados.humor;
   const carros = calcTotalCarros(TICKET_INICIAL, TICKET_FINAL, CANCELADOS);
   const recebimentos = DINHEIRO + CARTAO + PIX;
   const saldo = calcSaldoFinal({
@@ -154,29 +125,27 @@ export default function ApresentacaoPerdidinho() {
   } as Ficha;
 
   return (
-    <div ref={raiz} className="palco apr" role="group" aria-label="O turno pelo Perdidinho" tabIndex={0}
+    <div ref={raiz} className="palco apr" role="group" aria-label="O turno pelo Perdidinho"
       data-apresentacao="" data-ficticio="" data-cena={cena} data-tocando={tocando || undefined}
-      data-pausado={pausado || undefined}
-      onKeyDown={aoTeclar}>
+      data-pausado={pausado || undefined}>
       <div className="palco__cabeca">
         <span className="palco__janela" aria-hidden="true"><span /><span /><span /></span>
         <p className="palco__unidade">Park Flash · {UNIDADE}</p>
         <span className="palco__selo">Demonstração · dados fictícios</span>
       </div>
 
-      <div className="palco__guia">
-        <PerdidinhoDiz humor={humor} texto={dados.fala} lado="esquerda" tamanho={estreita ? 56 : 112}
+      {/* Palco animado: só visual. O conteúdo para leitores de tela está no roteiro abaixo. */}
+      <div className="palco__guia" aria-hidden="true">
+        <PerdidinhoDiz humor={dados.humor} texto={dados.fala} lado="esquerda" tamanho={estreita ? 56 : 112}
           anunciar={false} reduzirMovimento={reduzirMovimento} olhar={{ x: 0.9, y: 0.1 }} />
       </div>
 
-      <div className="palco__quadro" data-saindo={cena !== cenaQuadro || undefined}>
+      <div className="palco__quadro" aria-hidden="true" data-saindo={cena !== cenaQuadro || undefined}>
         <div className="apr__cena" key={cenaQuadro}>
-          <h3 ref={titulo} tabIndex={-1} className="apr__titulo">
-            <span className="pf-sr-only">Cena {cenaQuadro} de {TOTAL}: </span>{quadro.titulo}
-          </h3>
+          <p className="apr__titulo">{quadro.titulo}</p>
 
           {cenaQuadro === 1 && (
-            <div className="apr__tela" role="img" aria-label={quadro.descricao}>
+            <div className="apr__tela">
               <div className="apr__celular">
                 <p className="apr__celular-topo">Nova ficha · Turno Dia</p>
                 <div className="apr__campo"><span>Ticket inicial</span><strong>{numero(TICKET_INICIAL)}</strong></div>
@@ -188,7 +157,7 @@ export default function ApresentacaoPerdidinho() {
           )}
 
           {cenaQuadro === 2 && (
-            <div className="apr__tela" role="img" aria-label={quadro.descricao}>
+            <div className="apr__tela">
               <dl className="apr__resumo">
                 <div><dt>Tickets</dt><dd>#{numero(TICKET_INICIAL)} a #{numero(TICKET_FINAL)}</dd></div>
                 <div><dt>Carros</dt><dd>{numero(carros)}</dd></div>
@@ -206,13 +175,13 @@ export default function ApresentacaoPerdidinho() {
           )}
 
           {cenaQuadro === 3 && (
-            <div className="apr__tela" role="img" aria-label={quadro.descricao}>
+            <div className="apr__tela">
               <FichaPapel ficha={ficha} unidade={UNIDADE} fechada={reduzirMovimento || carimbou} mascote={false} />
             </div>
           )}
 
           {cenaQuadro === 4 && (
-            <div className="apr__tela" role="img" aria-label={quadro.descricao}>
+            <div className="apr__tela">
               <ul className="apr__equipe">
                 {EQUIPE.map((m) => (
                   <li key={m.id} data-pago={m.pago || undefined}>
@@ -228,7 +197,7 @@ export default function ApresentacaoPerdidinho() {
           )}
 
           {cenaQuadro === 5 && (
-            <div className="apr__tela" role="img" aria-label={quadro.descricao}>
+            <div className="apr__tela">
               <dl className="apr__relatorio">
                 <div><dt>Receita</dt><dd>{moeda(RECEITA)}</dd></div>
                 <div><dt>Custos</dt><dd>{moeda(CUSTOS)}</dd></div>
@@ -243,7 +212,7 @@ export default function ApresentacaoPerdidinho() {
           )}
 
           {cenaQuadro === 6 && (
-            <div className="apr__tela" role="img" aria-label={quadro.descricao}>
+            <div className="apr__tela">
               <div className="apr__atencao">
                 <p className="apr__atencao-titulo">Precisa da sua atenção</p>
                 <p className="apr__atencao-item"><Icone nome="alerta" tamanho={16} />2 fichas para conferir</p>
@@ -253,36 +222,27 @@ export default function ApresentacaoPerdidinho() {
           )}
 
           {cenaQuadro === TOTAL && (
-            <>
-              <ul className="apr__lista-final">
-                {CENAS.slice(0, TOTAL - 1).map((c) => <li key={c.titulo}><Icone nome="check" tamanho={14} />{c.titulo}</li>)}
-              </ul>
-              <div className="apr__acoes">
-                <Link className="pf-btn pf-btn--primary apr__chamada" to="/planos"
-                  onMouseEnter={() => setMiraChamada(true)} onMouseLeave={() => setMiraChamada(false)}
-                  onFocus={() => setMiraChamada(true)} onBlur={() => setMiraChamada(false)}>
-                  Quero usar no meu estacionamento<Icone nome="seta" tamanho={16} />
-                </Link>
-                <button type="button" className="pf-btn pf-btn--ghost apr__repetir" onClick={repetir}>Assistir de novo</button>
-              </div>
-            </>
+            <ul className="apr__lista-final">
+              {CENAS.slice(0, TOTAL - 1).map((c) => <li key={c.titulo}><Icone nome="check" tamanho={14} />{c.titulo}</li>)}
+            </ul>
           )}
         </div>
       </div>
 
+      <ol className="pf-sr-only" aria-label="Roteiro da apresentação, cena por cena">
+        {CENAS.map((c, i) => (
+          <li key={c.titulo}>Cena {i + 1} de {TOTAL}: {c.titulo}. O Perdidinho diz: {c.fala} Na tela: {c.descricao}</li>
+        ))}
+      </ol>
+
       <div className="palco__controles">
-        <button type="button" className="pf-btn pf-btn--ghost pf-btn--sm palco__anterior" aria-disabled={cena === 1 || undefined}
-          onClick={() => { if (cena > 1) navegar(cena - 1); }}><Icone nome="voltar" tamanho={16} />Anterior</button>
-        <ol className="palco__pontos" aria-label="Cenas">
+        {/* Progresso só visual (não leva a lugar nenhum): a linha do ponto atual enche no tempo da cena. */}
+        <ol className="palco__pontos" aria-hidden="true">
           {CENAS.map((c, i) => (
-            <li key={c.titulo}>
-              <button type="button" className="palco__ponto" aria-label={`Cena ${i + 1} de ${TOTAL}: ${c.titulo}`}
-                aria-current={i + 1 === cena ? 'step' : undefined} data-estado={i + 1 < cena ? 'feito' : i + 1 === cena ? 'atual' : 'futuro'}
-                onClick={() => navegar(i + 1)}>
-                {tocando && !reduzirMovimento && i + 1 === cena && (
-                  <span key={cena} className="palco__linha" aria-hidden="true" style={{ '--palco-intervalo': `${INTERVALO_MS}ms` } as CSSProperties} />
-                )}
-              </button>
+            <li key={c.titulo} className="palco__ponto" data-estado={i + 1 < cena ? 'feito' : i + 1 === cena ? 'atual' : 'futuro'}>
+              {i + 1 === cena && (
+                <span key={cena} className="palco__linha" style={{ '--palco-intervalo': `${TEMPOS[i]}ms` } as CSSProperties} />
+              )}
             </li>
           ))}
         </ol>
@@ -290,15 +250,11 @@ export default function ApresentacaoPerdidinho() {
           {cena} de {TOTAL}
           <span className="apr__barra" style={{ '--apr-progresso': (cena - 1) / (TOTAL - 1) } as CSSProperties} />
         </span>
-        {tocando && reduzirMovimento && <span className="apr__assistindo">Assistindo · {cena} de {TOTAL}</span>}
-        <button type="button" className="pf-btn pf-btn--ghost pf-btn--sm palco__assistir" aria-pressed={tocando} onClick={alternar}>
+        <Link className="pf-btn pf-btn--primary pf-btn--sm palco__chamada" to="/planos">Ver os planos<Icone nome="seta" tamanho={16} /></Link>
+        <button type="button" className="pf-btn pf-btn--ghost pf-btn--sm palco__assistir" onClick={alternar}>
           {tocando ? 'Pausar' : 'Assistir'}
         </button>
-        <button type="button" className="pf-btn pf-btn--primary pf-btn--sm palco__proximo" aria-disabled={cena === TOTAL || undefined}
-          onClick={() => { if (cena < TOTAL) navegar(cena + 1); }}>Próximo<Icone nome="seta" tamanho={16} /></button>
       </div>
-
-      <span className="pf-sr-only" role="status" aria-live="polite">{anuncio}</span>
     </div>
   );
 }

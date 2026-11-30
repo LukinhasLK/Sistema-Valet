@@ -1,127 +1,118 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, vi } from 'vitest';
 import ApresentacaoPerdidinho from './ApresentacaoPerdidinho';
+import { LEITURA_MINIMA_MS } from './usePalcoAutomatico';
 
 const montar = () => render(<StrictMode><MemoryRouter><ApresentacaoPerdidinho /></MemoryRouter></StrictMode>);
 const raiz = (c: HTMLElement) => c.querySelector('[data-apresentacao]') as HTMLElement;
 const cenaDe = (c: HTMLElement) => raiz(c).getAttribute('data-cena');
-const clicar = (nome: string | RegExp) => fireEvent.click(screen.getByRole('button', { name: nome }));
+const andar = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+/** Avança o relógio até a cena mudar e devolve quanto tempo ela durou (ms). */
+const duracaoDaCena = (c: HTMLElement) => {
+  const antes = cenaDe(c);
+  let ms = 0;
+  while (cenaDe(c) === antes && ms < 30000) { andar(100); ms += 100; }
+  return ms;
+};
 
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('ApresentacaoPerdidinho', () => {
-  it('começa na cena 1, sem campos, tocando sozinha e sem anunciar nada', () => {
+  it('é só para assistir: palco animado oculto do leitor de tela, roteiro completo e um único botão', () => {
     const { container } = montar();
     expect(cenaDe(container)).toBe('1');
-    expect(container.querySelectorAll('input, textarea, select').length).toBe(0);
     expect(container.querySelector('.palco__selo')?.textContent).toBe('Demonstração · dados fictícios');
-    expect(raiz(container).hasAttribute('data-tocando')).toBe(true);
-    expect(screen.getByRole('status').textContent).toBe('');
-    expect(screen.getByRole('button', { name: 'Pausar' }).getAttribute('aria-pressed')).toBe('true');
-    expect(container.querySelector('[aria-current="step"]')?.getAttribute('aria-label')).toBe('Cena 1 de 7: Lance o turno');
+    expect(container.querySelectorAll('input, textarea, select, [tabindex]').length).toBe(0);
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Pausar']);
+    expect(raiz(container).hasAttribute('tabindex')).toBe(false);
+    // O que se move não é lido nem anunciado.
+    expect(container.querySelector('.palco__guia')?.getAttribute('aria-hidden')).toBe('true');
+    expect(container.querySelector('.palco__quadro')?.getAttribute('aria-hidden')).toBe('true');
+    expect(container.querySelector('.palco__pontos')?.getAttribute('aria-hidden')).toBe('true');
+    expect(container.querySelectorAll('[aria-live], [role="status"]').length).toBe(0);
+    // Roteiro textual com as 7 cenas.
+    const roteiro = screen.getByRole('list', { name: /Roteiro da apresentação/ });
+    const itens = roteiro.querySelectorAll('li');
+    expect(itens.length).toBe(7);
+    expect(itens[0].textContent).toMatch(/^Cena 1 de 7: Lance o turno\. O Perdidinho diz: Oi, eu sou o Perdidinho/);
+    expect(itens[6].textContent).toContain('Bora ver no seu estacionamento?');
+    // A chamada fica fixa no rodapé.
+    expect(screen.getByRole('link', { name: /Ver os planos/ }).getAttribute('href')).toBe('/planos');
   });
 
-  it('Próximo, setas, Home/End e Anterior navegam e anunciam a cena uma vez', async () => {
-    const { container } = montar();
-    clicar('Próximo');
-    expect(cenaDe(container)).toBe('2');
-    expect(screen.getByRole('status').textContent).toContain('Cena 2 de 7: Confira.');
-    fireEvent.keyDown(raiz(container), { key: 'ArrowRight' });
-    expect(cenaDe(container)).toBe('3');
-    await waitFor(() => expect(container.querySelector('.papel')).not.toBeNull());
-    clicar('Anterior');
-    expect(cenaDe(container)).toBe('2');
-    fireEvent.keyDown(raiz(container), { key: 'End' });
-    expect(cenaDe(container)).toBe('7');
-    fireEvent.keyDown(raiz(container), { key: 'Home' });
-    expect(cenaDe(container)).toBe('1');
-    expect(screen.getAllByRole('status').length).toBe(1);
-  });
-
-  it('toca sozinha, avança a cada 6,5 s sem anunciar, faz loop e o visitante a para', () => {
+  it('rola sozinha: cada cena dura o tempo de ler (mínimo 4 s), sem anunciar, e volta ao início', () => {
     vi.useFakeTimers();
     const { container } = montar();
     expect(raiz(container).hasAttribute('data-tocando')).toBe(true);
-    expect(screen.getByRole('button', { name: 'Pausar' }).getAttribute('aria-pressed')).toBe('true');
-    act(() => { vi.advanceTimersByTime(6400); });
+    const duracoes: number[] = [];
+    for (let i = 0; i < 7; i++) duracoes.push(duracaoDaCena(container));
     expect(cenaDe(container)).toBe('1');
-    act(() => { vi.advanceTimersByTime(200); });
-    expect(cenaDe(container)).toBe('2');
-    expect(screen.getByRole('status').textContent).toBe('');
-    for (let i = 0; i < 5; i++) act(() => { vi.advanceTimersByTime(6600); });
-    expect(cenaDe(container)).toBe('7');
-    act(() => { vi.advanceTimersByTime(6600); });
-    expect(cenaDe(container)).toBe('1');
-
-    act(() => { vi.advanceTimersByTime(6600); });
-    expect(cenaDe(container)).toBe('2');
-    fireEvent.pointerDown(screen.getByRole('button', { name: 'Próximo' }));
-    clicar('Próximo');
-    expect(cenaDe(container)).toBe('3');
-    expect(screen.getByRole('status').textContent).toContain('Cena 3 de 7');
-    expect(raiz(container).hasAttribute('data-tocando')).toBe(false);
-    expect(screen.getByRole('button', { name: 'Assistir' }).getAttribute('aria-pressed')).toBe('false');
-    act(() => { vi.advanceTimersByTime(20000); });
-    expect(cenaDe(container)).toBe('3');
-
-    clicar('Assistir');
-    act(() => { vi.advanceTimersByTime(6600); });
-    expect(cenaDe(container)).toBe('4');
-    clicar('Pausar');
-    act(() => { vi.advanceTimersByTime(20000); });
-    expect(cenaDe(container)).toBe('4');
+    expect(duracoes.every((d) => d >= LEITURA_MINIMA_MS)).toBe(true);
+    // A cena 6 (título e fala com 25 palavras) dura mais que a 3 (18); a última tem tempo extra para o resumo.
+    expect(duracoes[5]).toBeGreaterThan(duracoes[2]);
+    expect(duracoes[6]).toBeGreaterThan(duracoes[2]);
+    expect(container.querySelectorAll('[aria-live]').length).toBe(0);
   });
 
-  it('pausa com o mouse em cima e quando a aba fica oculta', () => {
+  it('clicar ou passar o mouse no palco não para nada; só Pausar para e Assistir retoma', () => {
     vi.useFakeTimers();
     const { container } = montar();
     fireEvent.pointerEnter(raiz(container));
-    act(() => { vi.advanceTimersByTime(10000); });
+    fireEvent.pointerDown(container.querySelector('.palco__quadro') as HTMLElement);
+    fireEvent.click(container.querySelector('.palco__quadro') as HTMLElement);
+    fireEvent.keyDown(raiz(container), { key: 'ArrowRight' });
     expect(cenaDe(container)).toBe('1');
-    fireEvent.pointerLeave(raiz(container));
-    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
-    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
-    act(() => { vi.advanceTimersByTime(10000); });
-    expect(cenaDe(container)).toBe('1');
-    Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+    duracaoDaCena(container);
+    expect(cenaDe(container)).toBe('2');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pausar' }));
+    expect(raiz(container).hasAttribute('data-tocando')).toBe(false);
+    andar(60000);
+    expect(cenaDe(container)).toBe('2');
+    fireEvent.click(screen.getByRole('button', { name: 'Assistir' }));
+    expect(raiz(container).hasAttribute('data-tocando')).toBe(true);
+    duracaoDaCena(container);
+    expect(cenaDe(container)).toBe('3');
   });
 
-  it('com movimento reduzido não toca sozinha: mostra "Assistir"', () => {
+  it('congela com a aba oculta e retoma ao voltar', () => {
+    vi.useFakeTimers();
+    const { container } = montar();
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(raiz(container).hasAttribute('data-pausado')).toBe(true);
+    andar(60000);
+    expect(cenaDe(container)).toBe('1');
+    Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    duracaoDaCena(container);
+    expect(cenaDe(container)).toBe('2');
+  });
+
+  it('com movimento reduzido também rola sozinha, com a ficha já carimbada', () => {
     vi.useFakeTimers();
     vi.stubGlobal('matchMedia', (q: string) => ({
       matches: q.includes('prefers-reduced-motion'), media: q, addEventListener: () => undefined, removeEventListener: () => undefined,
     }));
     const { container } = montar();
-    expect(screen.getByRole('button', { name: 'Assistir' }).getAttribute('aria-pressed')).toBe('false');
-    act(() => { vi.advanceTimersByTime(20000); });
-    expect(cenaDe(container)).toBe('1');
-    clicar('Assistir');
-    act(() => { vi.advanceTimersByTime(6600); });
-    expect(cenaDe(container)).toBe('2');
-    expect(screen.getByRole('status').textContent).toBe('');
-    vi.unstubAllGlobals();
-  });
-
-  it('cena 7 tem a chamada para /planos e "Assistir de novo" leva o foco ao título da cena 1', async () => {
-    const { container } = montar();
-    fireEvent.keyDown(raiz(container), { key: 'End' });
-    const chamada = await screen.findByRole('link', { name: /Quero usar no meu estacionamento/ });
-    expect(chamada.getAttribute('href')).toBe('/planos');
-    clicar('Assistir de novo');
-    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Cena 1 de 7/));
-    expect(cenaDe(container)).toBe('1');
+    expect(screen.getByRole('button', { name: 'Pausar' })).toBeTruthy();
+    duracaoDaCena(container);
+    duracaoDaCena(container);
+    expect(cenaDe(container)).toBe('3');
+    andar(0);
+    expect(container.querySelector('.papel--fechada')).not.toBeNull();
   });
 
   it('sem rede nem storage', () => {
+    vi.useFakeTimers();
     const rede = vi.fn();
     vi.stubGlobal('fetch', rede);
     const guardar = vi.spyOn(Storage.prototype, 'setItem');
     montar();
-    clicar('Próximo'); clicar('Próximo'); clicar('Próximo');
+    andar(60000);
     expect(rede).not.toHaveBeenCalled();
     expect(guardar).not.toHaveBeenCalled();
-    vi.unstubAllGlobals();
   });
 });

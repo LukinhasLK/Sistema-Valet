@@ -1,7 +1,7 @@
 /*
  * "O turno pelo Perdidinho" (ApresentacaoPerdidinho.tsx), classes apr__*, dentro do palco
  * (palco-perdidinho.scss). O quadro é uma janela de proporção fixa com miniaturas em HTML/CSS que
- * lembram as telas reais (dados fictícios). O visitante só assiste e navega: nada aqui é campo.
+ * lembram as telas reais (dados fictícios). Rola sozinha como um vídeo: nada aqui é campo nem botão.
  *
  * Movimento (só transform/opacity):
  * - troca de cena: a cena sai em 140 ms (data-saindo no quadro) e a nova entra em 240 ms,
@@ -9,9 +9,9 @@
  * - cena 1: o "140 carros" aparece 260 ms depois da ficha (a conta "sai sozinha": causa → efeito);
  * - cena 3 (momento assinatura): a ficha abre e, 300 ms depois, o componente a fecha; o rasgo e o
  *   carimbo são os da FichaPapel (aqui só posicionamos o carimbo);
- * - autoplay: .palco__linha (palco-perdidinho.scss) preenche o ponto ativo no tempo da cena (6,5 s) (orientar), linear; pausada fora do autoplay.
- * Reduzir movimento: troca instantânea, ficha já fechada (sem carimbo animado), sem a linha
- * (o componente mostra "Assistindo · n de 7").
+ * - progresso: .palco__linha (palco-perdidinho.scss) preenche o ponto atual no tempo da cena (o tempo de ler a
+ *   fala), linear; congela quando pausada.
+ * Reduzir movimento: continua rolando, com troca instantânea, ficha já fechada (sem carimbo animado) e sem a linha.
  */
 
 $apr-curva: var(--pf-ease-out, cubic-bezier(.22, 1, .36, 1));
@@ -50,9 +50,6 @@ $apr-coluna: 440px;
   font-weight: 700;
   letter-spacing: -.01em;
   line-height: 1.3;
-  border-radius: 6px;
-  &:focus { outline: none; }
-  &:focus-visible { outline: 2px solid var(--pf-blue); outline-offset: 4px; }
 }
 
 /* A miniatura da tela: centrada no espaço que sobra abaixo do título. Alinhada pelo topo do bloco,
@@ -66,8 +63,6 @@ $apr-coluna: 440px;
   gap: 14px;
   width: 100%;
   min-width: 0;
-  /* Miniatura, não tela de verdade: nada de cursor de texto nem seleção acidental ao clicar para pausar. */
-  user-select: none;
   > * { width: min(100%, $apr-coluna); }
 }
 
@@ -191,6 +186,8 @@ $apr-coluna: 440px;
   /* Carimbo ancorado na linha "Carros" (rótulo e valor curtos): com top fixo ele caía sobre os tickets
      quando o cabeçalho quebra em duas linhas no celular. */
   .papel__carimbo {
+    /* Tinta mais escura que a da ficha: no celular o carimbo tem 15 px (texto pequeno) e precisa de 4,5:1. */
+    --carimbo: var(--pf-blue-press);
     top: auto;
     bottom: 84px;
     left: 30%;
@@ -321,12 +318,12 @@ $apr-coluna: 440px;
 
 /* Cena 7: fim -------------------------------------------------------------------------------------------- */
 .apr__lista-final {
-  /* Lista e ações centradas no espaço abaixo do título, como as miniaturas das outras cenas. */
+  /* Lista centrada no espaço abaixo do título, como as miniaturas das outras cenas. */
   align-self: center;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, max-content));
   gap: 10px 28px;
-  margin: auto 0 0;
+  margin: auto 0;
   padding: 0;
   list-style: none;
   font-size: 14px;
@@ -336,17 +333,7 @@ $apr-coluna: 440px;
   svg { flex: none; color: var(--pf-success); }
 }
 
-.apr__acoes {
-  display: flex;
-  flex-wrap: wrap;
-  align-self: center;
-  justify-content: center;
-  gap: 10px;
-  margin: 8px 0 auto;
-  .pf-btn { min-height: 46px; padding: 0 20px; font-size: 15px; }
-}
-
-/* Controles: linha do autoplay e "Assistindo" ---------------------------------------------------------------- */
+/* Rodapé ------------------------------------------------------------------------------------------------------- */
 /* No celular: "3 de 7" com a barra fina da peça no lugar da barra comum do palco. */
 .apr .palco__progresso::after { content: none; }
 .apr__barra {
@@ -360,15 +347,6 @@ $apr-coluna: 440px;
   transform: scaleX(var(--palco-fracao, var(--apr-progresso, 0)));
   transform-origin: left;
   transition: transform 300ms $apr-curva;
-}
-
-.apr__assistindo {
-  flex: none;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--pf-blue-press);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
 /* Responsivo ------------------------------------------------------------------------------------------------ */
@@ -386,30 +364,10 @@ $apr-coluna: 440px;
   .apr .palco__guia { min-height: 148px; }
   .apr__tela { justify-content: flex-start; }
 
-  /* Rodapé em duas linhas: "3 de 7" com a barra em cima; Anterior, Assistir e Próximo embaixo,
-     cada um com 44 px de altura e lugar fixo. */
-  .apr .palco__controles {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    grid-template-areas: 'progresso progresso progresso' 'anterior assistir proximo';
-    gap: 10px 8px;
-  }
-  .apr .palco__progresso { grid-area: progresso; }
-  .apr .apr__assistindo { grid-area: progresso; justify-self: center; }
-  .apr .palco__controles:has(.apr__assistindo) .palco__progresso { visibility: hidden; }
-  .apr .palco__anterior { grid-area: anterior; }
-  .apr .palco__assistir { grid-area: assistir; }
-  .apr .palco__proximo { grid-area: proximo; }
-  .apr .palco__controles .pf-btn { min-width: 0; padding: 0 8px; gap: 4px; }
-
-  .apr__acoes { width: 100%; }
-  .apr__acoes .pf-btn { flex: 1 1 auto; justify-content: center; }
   .apr__tela pf-ficha-papel .papel__carimbo { left: 26%; bottom: 86px; padding: 3px 10px; font-size: 15px; }
 }
 
-/* Em 320 px os três botões não cabem com ícone: o texto fica (é o nome acessível). */
 @media (max-width: 359px) {
-  .apr .palco__controles .pf-btn svg { display: none; }
   .apr .palco__guia { min-height: 168px; }
 }
 
