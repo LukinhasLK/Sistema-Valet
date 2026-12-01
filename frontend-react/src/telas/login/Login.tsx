@@ -203,7 +203,7 @@ export default function Login() {
     } finally {
       setEntrando(false);
     }
-    const destino = parametros.get('redirectTo') ?? rotaInicial(useAuth.getState().usuario?.nivel);
+    const destino = parametros.get('redirectTo') ?? rotaInicial(useAuth.getState().usuario?.nivel, useAuth.getState().usuario?.permissoes);
     window.clearTimeout(timerErro.current);
     setTriste(false);
     setFeliz(true);

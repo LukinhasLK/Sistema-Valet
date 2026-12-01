@@ -1,7 +1,6 @@
 package com.parkflash.web;
 
 import com.parkflash.servico.FichaService;
-import com.parkflash.seguranca.AcessoUnidades;
 import com.parkflash.seguranca.UsuarioLogado;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import com.parkflash.web.dto.CorrecaoDataRequest;
@@ -29,7 +28,7 @@ public class FichaController {
 
     @GetMapping
     public List<FichaResponse> listar(@AuthenticationPrincipal UsuarioLogado ator) {
-        return servico.listar(AcessoUnidades.de(ator));
+        return servico.listar(ator);
     }
 
     @GetMapping("/controle-diarias")
@@ -40,7 +39,7 @@ public class FichaController {
 
     @GetMapping("/{id}")
     public FichaResponse detalhar(@PathVariable Long id, @AuthenticationPrincipal UsuarioLogado ator) {
-        return servico.detalhar(id, AcessoUnidades.de(ator));
+        return servico.detalhar(id, ator);
     }
 
     @PostMapping
@@ -70,7 +69,7 @@ public class FichaController {
 
     @GetMapping("/{id}/historico")
     public List<TransicaoFicha.Registro> historico(@PathVariable Long id, @AuthenticationPrincipal UsuarioLogado ator) {
-        return servico.historico(id, AcessoUnidades.de(ator));
+        return servico.historico(id, ator);
     }
 
     @DeleteMapping("/{id}")

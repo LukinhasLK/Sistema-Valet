@@ -60,6 +60,52 @@ afterEach(() => {
 });
 
 describe('NovaFicha', () => {
+  it('perfil sem "ver valores": digita os recebimentos, mas a prévia de totais e saldo fica escondida', async () => {
+    useAuth.setState({
+      usuario: {
+        id: 9, nome: 'Ana', email: 'a@x.com', nivel: 'Operador',
+        permissoes: { diasFichasPassadas: null, verValores: false, verPainelRelatorios: false, pagarManobristas: false, editarFichas: false },
+      },
+      token: 't',
+    });
+    const adicionar = vi.spyOn(fichasServico, 'adicionar').mockResolvedValue({ id: 1 } as Ficha);
+    abrir();
+    preencher();
+    fireEvent.change(screen.getByLabelText('Valor em Dinheiro (R$)'), { target: { value: '300' } });
+    expect(screen.getByLabelText('Valor em Cartão (R$)')).toBeTruthy();
+    expect(screen.getByLabelText('Valor em Pix (R$)')).toBeTruthy();
+    expect(screen.queryByText('= Saldo final')).toBeNull();
+    expect(screen.queryByText('Total Dinheiro')).toBeNull();
+    expect(screen.queryByLabelText('Valor líquido cartão')).toBeNull();
+    expect(screen.getByText(/Os totais e o saldo ficam com a gestão/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Lançar Ficha' }));
+    await waitFor(() => expect(adicionar).toHaveBeenCalledTimes(1));
+    expect(adicionar.mock.calls[0][0].valorDinheiro).toBe(300);
+  });
+
+  it('gerente com valores liberados continua vendo o resumo e o saldo', () => {
+    entrar('Gerente');
+    abrir();
+    expect(screen.getByText('= Saldo final')).toBeTruthy();
+  });
+
+  it('gerente sem "pagar manobristas" não marca diária como paga na ficha (como o operador)', async () => {
+    useAuth.setState({
+      usuario: {
+        id: 9, nome: 'Ana', email: 'a@x.com', nivel: 'Gerente',
+        permissoes: { diasFichasPassadas: null, verValores: true, verPainelRelatorios: true, pagarManobristas: false, editarFichas: true },
+      },
+      token: 't',
+    });
+    const adicionar = vi.spyOn(fichasServico, 'adicionar').mockResolvedValue({ id: 1 } as Ficha);
+    abrir();
+    preencher();
+    expect(screen.queryByText('Situação do pagamento')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Lançar Ficha' }));
+    await waitFor(() => expect(adicionar).toHaveBeenCalledTimes(1));
+    expect(adicionar.mock.calls[0][0].manobristas[0]).toEqual({ manobristaId: 5, diaria: 80, modalidade: 'DIARIA_FIXA' });
+  });
+
   it('operador: a situação do pagamento já vem "para conferência" e o campo não aparece', async () => {
     entrar('Operador');
     const adicionar = vi.spyOn(fichasServico, 'adicionar').mockResolvedValue({ id: 1 } as Ficha);

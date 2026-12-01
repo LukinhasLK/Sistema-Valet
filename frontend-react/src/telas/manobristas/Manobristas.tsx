@@ -9,7 +9,7 @@ import { Modal } from '../../compartilhado/Modal';
 import { Paginacao, usePaginar } from '../../compartilhado/Paginacao';
 import { useFormulario } from '../../compartilhado/useFormulario';
 import { corDoAvatar } from '../../layout/itens-menu';
-import { useNivel } from '../../nucleo/estado/auth';
+import { useNivel, usePermissoes } from '../../nucleo/estado/auth';
 import { avisos } from '../../nucleo/estado/aviso';
 import { useDespesas } from '../../nucleo/estado/despesas';
 import { anosDisponiveis, diariasPorManobrista, periodoReferencia, useFichas } from '../../nucleo/estado/fichas';
@@ -33,6 +33,7 @@ const fichasDe = (id: number, mes: number, ano: number) => `/app/fichas?manobris
 export default function Manobristas() {
   const isMobile = useIsMobile();
   const nivel = useNivel();
+  const permissoes = usePermissoes();
   const fichas = useFichas((s) => s.fichas);
   const despesas = useDespesas((s) => s.despesas);
   const manobristas = useManobristas((s) => s.manobristas);
@@ -41,7 +42,7 @@ export default function Manobristas() {
   const filtroPeriodo = useFiltroPeriodo({ mesPadrao: referencia.mes, anoPadrao: referencia.ano, anos });
   const { mes, ano } = filtroPeriodo;
   const periodo = rotuloPeriodo(mes, ano);
-  const podeVerPagamentos = podeAcessar(nivel, 'pagamentos-manobristas');
+  const podeVerPagamentos = podeAcessar(nivel, 'pagamentos-manobristas', permissoes);
   const podeGerenciar = nivel === 'Proprietário';
 
   /** Dias e diárias vêm das fichas do período escolhido; o cadastro só guarda dados pessoais. */

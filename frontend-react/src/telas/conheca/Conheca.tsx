@@ -135,7 +135,8 @@ export default function Conheca() {
   const raiz = useRef<HTMLDivElement>(null);
   const { hash } = useLocation();
   const logado = useAuth((s) => s.usuario?.nivel ?? null);
-  const destino = logado ? rotaInicial(logado) : '/login';
+  const permissoesLogado = useAuth((s) => s.usuario?.permissoes);
+  const destino = logado ? rotaInicial(logado, permissoesLogado) : '/login';
   const rotuloEntrar = logado ? 'Abrir o sistema' : 'Entrar';
   const telaEstreita = useMidia('(max-width: 640px)');
 

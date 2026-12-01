@@ -17,7 +17,7 @@ public record FichaResponse(
         BigDecimal totalBruto, BigDecimal totalLiquido,
         BigDecimal valorInicialCaixa, BigDecimal valorFinalCaixa, String observacoes,
         SituacaoFicha situacao, Long responsavelId, Long fechadoPor, OffsetDateTime fechadoEm,
-        List<String> mesesAfetados) {
+        List<String> mesesAfetados, boolean valoresOcultos) {
 
     public static FichaResponse de(Ficha f) {
         return new FichaResponse(
@@ -28,7 +28,19 @@ public record FichaResponse(
                         new ManobristaFichaDto(m.getManobristaId(), m.getDiaria(), null, null, m.getModalidade())).toList(),
                 f.getDespesasAdicionais().stream().map(d -> new DespesaAdicionalDto(d.getDescricao(), d.getValor())).toList(),
                 f.getTotalBruto(), f.getTotalLiquido(), f.getValorInicialCaixa(), f.getValorFinalCaixa(), f.getObservacoes(),
-                f.getSituacao(), f.getResponsavelId(), f.getFechadoPor(), f.getFechadoEm(), null);
+                f.getSituacao(), f.getResponsavelId(), f.getFechadoPor(), f.getFechadoEm(), null, false);
+    }
+
+    /** Versão para quem não pode ver valores: some todo o dinheiro de faturamento/resultado; diárias e carros ficam. */
+    public FichaResponse semValores() {
+        return new FichaResponse(id, data, unidadeId, turno, fichaInicio, fichaFim, fichasCanceladas, totalCarros,
+                null, null, null, null, manobristas, List.of(), null, null, null, null, observacoes,
+                situacao, responsavelId, fechadoPor, fechadoEm, mesesAfetados, true);
+    }
+
+    /** Aplica a permissão "ver valores" do usuário logado. */
+    public FichaResponse para(com.parkflash.servico.PermissoesEfetivas permissoes) {
+        return permissoes.verValores() ? this : semValores();
     }
 
     /** Resposta da correção de data: meses (AAAA-MM) cujo resultado e divisão mudam. */
@@ -36,6 +48,6 @@ public record FichaResponse(
         return new FichaResponse(id, data, unidadeId, turno, fichaInicio, fichaFim, fichasCanceladas, totalCarros,
                 valorDinheiro, valorCartao, valorPix, taxaMaquininha, manobristas, despesasAdicionais,
                 totalBruto, totalLiquido, valorInicialCaixa, valorFinalCaixa, observacoes,
-                situacao, responsavelId, fechadoPor, fechadoEm, meses);
+                situacao, responsavelId, fechadoPor, fechadoEm, meses, valoresOcultos);
     }
 }

@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useAuth } from '../../../nucleo/estado/auth';
 import { useUnidades } from '../../../nucleo/estado/unidades';
 import { agendaServico, Evento } from '../../../nucleo/servicos/agenda';
 import { apiFalsa } from '../../../testes/api-falsa';
@@ -10,6 +11,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   useUnidades.setState({ unidades: [] });
+  useAuth.setState({ usuario: null, token: null });
 });
 
 function abrirTela(tipo: 'eventos' | 'escalas') {
@@ -75,5 +77,25 @@ describe('Agenda', () => {
     fireEvent.submit(formulario);
     fireEvent.submit(formulario);
     expect(salvar).toHaveBeenCalledTimes(1);
+  });
+
+  it('perfil sem "ver valores": sem Financeiro, sem valores e sem campos de valor no formulário', () => {
+    useAuth.setState({
+      usuario: {
+        id: 2, nome: 'Bia', email: 'b@x.com', nivel: 'Gerente',
+        permissoes: { diasFichasPassadas: null, verValores: false, verPainelRelatorios: false, pagarManobristas: true, editarFichas: false },
+      },
+      token: 't',
+    });
+    abrirTela('eventos');
+    expect(screen.queryByRole('button', { name: 'Financeiro' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Novo evento/ }));
+    expect(screen.queryByLabelText('Valor contratado (opcional)')).toBeNull();
+    expect(screen.queryByLabelText('Despesas previstas (opcional)')).toBeNull();
+  });
+
+  it('com valores liberados, a lista tem o botão Financeiro', async () => {
+    abrirTela('eventos');
+    expect(await screen.findByRole('button', { name: 'Financeiro' })).toBeTruthy();
   });
 });

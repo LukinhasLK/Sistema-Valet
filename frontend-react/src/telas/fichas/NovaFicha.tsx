@@ -11,7 +11,7 @@ import { Modal } from '../../compartilhado/Modal';
 import { reduzido } from '../../compartilhado/movimento';
 import { PerdidinhoDiz } from '../../compartilhado/perdidinho/PerdidinhoDiz';
 import { useFormulario } from '../../compartilhado/useFormulario';
-import { useNivel, useUsuario } from '../../nucleo/estado/auth';
+import { useNivel, usePermissoes, useUsuario } from '../../nucleo/estado/auth';
 import { ErroHttp, mensagemDeErro } from '../../nucleo/servicos/api';
 import { reagir } from '../../nucleo/servicos/reacoes';
 import { avisos } from '../../nucleo/estado/aviso';
@@ -27,6 +27,7 @@ import {
   avisoDaData, avisoDiariasForaDoControle, MotivoFicha, resumirMotivos, textoSaldo, textoSemForma, textoSemRecebimento, textoTicketAnterior, textoTicketMenor, ultimaFichaAntes,
 } from '../../nucleo/servicos/falas';
 import type { Forma, TipoPix } from '../../nucleo/servicos/pagamentos-manobristas';
+import { somarDias } from '../../nucleo/servicos/falas-util';
 import { hojeIso } from '../../nucleo/servicos/periodo';
 import { descartarRascunho, lerRascunho, RascunhoFicha, salvarRascunho } from '../../nucleo/servicos/rascunho-ficha';
 import { CampoSelecao } from '../../compartilhado/CampoSelecao';
@@ -124,12 +125,18 @@ export default function NovaFicha() {
   const navegar = useNavigate();
   const isMobile = useIsMobile();
   const nivel = useNivel();
+  const permissoes = usePermissoes();
   const [edicaoBarrada, setEdicaoBarrada] = useState<string | null>(null);
   const usuarioId = useUsuario()?.id;
   const fichas = useFichas((s) => s.fichas);
   const todasUnidades = useUnidades((s) => s.unidades);
   const manobristasDisponiveis = useManobristas((s) => s.manobristas);
-  const podeConfirmar = nivel === 'Gerente' || nivel === 'Proprietário';
+  /** Marcar a diária como paga na ficha: Gerente só se o Proprietário liberou "Pagar manobristas". */
+  const podeConfirmar = nivel === 'Proprietário' || (nivel === 'Gerente' && permissoes.pagarManobristas);
+  /** Sem "ver valores": digita dinheiro, cartão e Pix, mas a prévia de totais e saldo fica escondida. */
+  const verTotais = permissoes.verValores;
+  /** Com limite de dias: vale hoje − N, mais o turno da noite do dia anterior (hoje − N − 1). */
+  const dataMinima = !id && permissoes.diasFichasPassadas !== null ? somarDias(hojeIso(), -(permissoes.diasFichasPassadas + 1)) : undefined;
   const podeCadastrarPix = nivel === 'Proprietário';
   /** O operador só pode "Deixar para conferência": já vem marcado e o campo nem aparece para ele. */
   const pagamentoPadrao = podeConfirmar ? '' : 'CONFERIR';
@@ -182,7 +189,7 @@ export default function NovaFicha() {
     }
     setEmEdicao(ficha);
     setEquipe(ficha.manobristas.map((m) => novaLinha('CONFERIR', m.manobristaId, m.diaria, m.modalidade)));
-    setDespesas(ficha.despesasAdicionais.map((d) => ({ chave: proximaChave++, descricao: d.descricao, valor: d.valor })));
+    setDespesas((ficha.despesasAdicionais ?? []).map((d) => ({ chave: proximaChave++, descricao: d.descricao, valor: d.valor })));
     f.resetar({
       unidadeId: ficha.unidadeId, data: ficha.data, turno: ficha.turno,
       fichaInicio: ficha.fichaInicio, fichaFim: ficha.fichaFim, fichasCanceladas: ficha.fichasCanceladas,
@@ -407,7 +414,7 @@ export default function NovaFicha() {
   if (mostrarAvisosDeValor && totalCarros > 0 && !recebeuAlgo) {
     avisosFala.push({ texto: textoSemRecebimento(totalCarros), campo: '[name="valorDinheiro"]', etapa: 3, bloqueia: false });
   }
-  if (mostrarAvisosDeValor && saldoFinal < 0) {
+  if (verTotais && mostrarAvisosDeValor && saldoFinal < 0) {
     avisosFala.push({ texto: textoSaldo(saldoFinal), campo: '[name="valorDinheiro"]', etapa: 3, bloqueia: false, anunciar: false });
   }
   // Data antiga ou no futuro: só na ficha nova (editar uma ficha antiga é normal).
@@ -643,7 +650,7 @@ export default function NovaFicha() {
                   </div>
                   <div className="pf-field">
                     <label className="pf-label" htmlFor="data">Data</label>
-                    <Calendario><input id="data" type="date" {...f.campo('data')} className={classe('data')} /></Calendario>
+                    <Calendario><input id="data" type="date" min={dataMinima} {...f.campo('data')} className={classe('data')} /></Calendario>
                     {invalido('data') && <span className="pf-error">Informe a data.</span>}
                   </div>
                   <div className="pf-field">
@@ -792,14 +799,18 @@ export default function NovaFicha() {
                       <label className="pf-label" htmlFor="taxa">Taxa da maquininha (%)</label>
                       <input id="taxa" min={0} max={100} step={0.01} inputMode="decimal" {...numero('taxaMaquininha')} />
                     </div>
-                    <div className="pf-field">
-                      <label className="pf-label" htmlFor="taxaDesc">Taxa descontada</label>
-                      <input id="taxaDesc" className="pf-input" type="text" readOnly value={moeda(taxaDescontada)} />
-                    </div>
-                    <div className="pf-field">
-                      <label className="pf-label" htmlFor="liqCartao">Valor líquido cartão</label>
-                      <input id="liqCartao" className="pf-input" type="text" readOnly value={moeda(liquidoCartao)} />
-                    </div>
+                    {verTotais && (
+                      <>
+                        <div className="pf-field">
+                          <label className="pf-label" htmlFor="taxaDesc">Taxa descontada</label>
+                          <input id="taxaDesc" className="pf-input" type="text" readOnly value={moeda(taxaDescontada)} />
+                        </div>
+                        <div className="pf-field">
+                          <label className="pf-label" htmlFor="liqCartao">Valor líquido cartão</label>
+                          <input id="liqCartao" className="pf-input" type="text" readOnly value={moeda(liquidoCartao)} />
+                        </div>
+                      </>
+                    )}
                   </div>
                 </section>
 
@@ -875,6 +886,8 @@ export default function NovaFicha() {
             <aside className={`resumo${isMobile ? ' resumo--mobile' : ''}`}>
               <div className="pf-card resumo__card">
                 <h2 className="resumo__titulo">Resumo Final</h2>
+                {verTotais ? (
+                <>
                 <dl className="resumo__lista">
                   <div><dt>Total Dinheiro</dt><dd>{moeda(v.valorDinheiro ?? 0)}</dd></div>
                   <div><dt>Total Cartão líquido</dt><dd>{moeda(liquidoCartao)}</dd></div>
@@ -887,6 +900,15 @@ export default function NovaFicha() {
                   <span>= Saldo final</span>
                   <strong className={saldoFinal < 0 ? 'pf-money--neg' : 'pf-money--pos'}>{moeda(saldoFinal)}</strong>
                 </div>
+                </>
+                ) : (
+                  <>
+                    <dl className="resumo__lista">
+                      <div><dt>Custo da equipe</dt><dd>{moeda(totalDiarias)}</dd></div>
+                    </dl>
+                    <p className="resumo__oculto">Os totais e o saldo ficam com a gestão. Confira os valores digitados e lance a ficha.</p>
+                  </>
+                )}
 
                 {/* O botão vem ANTES da fala: o balão que aparece ao tentar lançar não muda a posição do botão. */}
                 {!isMobile && (

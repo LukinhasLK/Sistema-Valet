@@ -1,4 +1,4 @@
-import { NivelAcesso } from '../nucleo/modelos';
+import { NivelAcesso, PermissoesEfetivas } from '../nucleo/modelos';
 import { podeAcessar } from '../nucleo/servicos/permissoes';
 
 export interface NavItem {
@@ -18,7 +18,7 @@ export interface GrupoMenu {
 }
 
 /**
- * Menu agrupado por contexto de trabalho. São os mesmos 14 itens de antes, com as mesmas
+ * Menu agrupado por contexto de trabalho. São os mesmos itens de antes, mais Permissões, com as mesmas
  * rotas; quem decide o que cada nível vê continua sendo `PERMISSOES` (permissoes.ts).
  */
 export const GRUPOS_MENU: GrupoMenu[] = [
@@ -64,7 +64,8 @@ export const GRUPOS_MENU: GrupoMenu[] = [
     itens: [
       { label: 'Unidades', rota: '/app/unidades', icone: 'unidades', termos: 'estacionamentos locais' },
       { label: 'Sócios', rota: '/app/socios', icone: 'socios', termos: 'participação' },
-      { label: 'Usuários', rota: '/app/usuarios', icone: 'usuarios', termos: 'acessos permissões senha' },
+      { label: 'Usuários', rota: '/app/usuarios', icone: 'usuarios', termos: 'acessos senha' },
+      { label: 'Permissões', rota: '/app/permissoes', icone: 'ajustes', termos: 'perfil gerente operador acesso valores caixas passados limite' },
     ],
   },
 ];
@@ -84,13 +85,13 @@ export const BOTTOM_NAV_ITEMS: NavItem[] = [
 export const PERFIL_ITEM: NavItem = { label: 'Meu perfil', rota: '/app/perfil', icone: 'perfil', termos: 'conta senha tutorial notificações' };
 
 /** Itens que o nível do usuário pode ver (mesma regra do roleGuard). */
-export function itensPermitidos(itens: NavItem[], nivel: NivelAcesso | null): NavItem[] {
-  return itens.filter((item) => podeAcessar(nivel, item.permissao ?? item.rota.replace('/app/', '')));
+export function itensPermitidos(itens: NavItem[], nivel: NivelAcesso | null, permissoes?: PermissoesEfetivas | null): NavItem[] {
+  return itens.filter((item) => podeAcessar(nivel, item.permissao ?? item.rota.replace('/app/', ''), permissoes));
 }
 
 /** Grupos com pelo menos um item visível para o nível. */
-export function gruposPermitidos(nivel: NivelAcesso | null): GrupoMenu[] {
-  return GRUPOS_MENU.map((g) => ({ ...g, itens: itensPermitidos(g.itens, nivel) })).filter((g) => g.itens.length);
+export function gruposPermitidos(nivel: NivelAcesso | null, permissoes?: PermissoesEfetivas | null): GrupoMenu[] {
+  return GRUPOS_MENU.map((g) => ({ ...g, itens: itensPermitidos(g.itens, nivel, permissoes) })).filter((g) => g.itens.length);
 }
 
 /** Grupo de uma rota (para o "sobretítulo" das telas e a migalha da paleta). */

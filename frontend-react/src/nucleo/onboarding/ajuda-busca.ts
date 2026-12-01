@@ -1,5 +1,5 @@
-import type { NivelAcesso } from '../modelos';
-import { podeAcessar } from '../servicos/permissoes';
+import type { NivelAcesso, PermissoesEfetivas } from '../modelos';
+import { permissoesAtuais, podeAcessar } from '../servicos/permissoes';
 import { AJUDA, type RespostaAjuda } from './ajuda';
 
 /**
@@ -23,10 +23,10 @@ export function palavrasDaBusca(consulta: string): string[] {
 }
 
 /** Rota do app (`/app/fichas/nova?x=1`) → chave de permissão (`fichas/nova`). */
-export function rotaPermitida(nivel: NivelAcesso | null | undefined, rota: string | undefined): boolean {
+export function rotaPermitida(nivel: NivelAcesso | null | undefined, rota: string | undefined, permissoes: PermissoesEfetivas = permissoesAtuais()): boolean {
   if (!rota) return true;
-  const chave = rota.split(/[?#]/)[0].replace(/^\/app\//, '').replace(/\/+$/, '');
-  return podeAcessar(nivel, chave);
+  const chave = rota.split(/[?#]/)[0].replace(/^\/app\//, '').replace(/\/+$/, '').replace(/^fichas\/\d+\/editar$/, 'fichas/:id/editar');
+  return podeAcessar(nivel, chave, permissoes);
 }
 
 /** Pontos de uma palavra no texto: 2 = aparece inteira; 1 = só o radical (lanço ~ lançar); 0 = não aparece. */
@@ -36,15 +36,15 @@ function pontos(palavra: string, texto: string): number {
   return 0;
 }
 
-export function respostasVisiveis(nivel: NivelAcesso | null | undefined, base: RespostaAjuda[] = AJUDA): RespostaAjuda[] {
-  return base.filter((r) => !!nivel && r.niveis.includes(nivel) && rotaPermitida(nivel, r.rota));
+export function respostasVisiveis(nivel: NivelAcesso | null | undefined, base: RespostaAjuda[] = AJUDA, permissoes: PermissoesEfetivas = permissoesAtuais()): RespostaAjuda[] {
+  return base.filter((r) => !!nivel && r.niveis.includes(nivel) && rotaPermitida(nivel, r.rota, permissoes));
 }
 
-export function buscarAjuda(consulta: string, nivel: NivelAcesso | null | undefined, max = MAX_RESPOSTAS, base: RespostaAjuda[] = AJUDA): RespostaAjuda[] {
+export function buscarAjuda(consulta: string, nivel: NivelAcesso | null | undefined, max = MAX_RESPOSTAS, base: RespostaAjuda[] = AJUDA, permissoes: PermissoesEfetivas = permissoesAtuais()): RespostaAjuda[] {
   const palavras = palavrasDaBusca(consulta);
   if (!palavras.length) return [];
   const achadas: { r: RespostaAjuda; nota: number; ordem: number }[] = [];
-  respostasVisiveis(nivel, base).forEach((r, ordem) => {
+  respostasVisiveis(nivel, base, permissoes).forEach((r, ordem) => {
     const pergunta = normalizarBusca(r.pergunta);
     const texto = `${pergunta} ${r.termos.map(normalizarBusca).join(' ')}`;
     let nota = 0;

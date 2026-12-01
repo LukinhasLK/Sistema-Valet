@@ -17,20 +17,21 @@ import { IconeSituacao, Situacao } from '../../compartilhado/Situacao';
 import { lerFiltro, useFiltrosUrl } from '../../compartilhado/useFiltrosUrl';
 import { DicaContextual } from '../../layout/TourGuiado';
 import { ErroHttp, mensagemDeErro } from '../../nucleo/servicos/api';
-import { useNivel } from '../../nucleo/estado/auth';
+import { useNivel, usePermissoes } from '../../nucleo/estado/auth';
 import { avisos } from '../../nucleo/estado/aviso';
 import { useDespesas } from '../../nucleo/estado/despesas';
 import { anosDisponiveis, filtrarFichas, fichasServico, periodoReferencia, resumirFichas, useFichas } from '../../nucleo/estado/fichas';
 import { useIsMobile } from '../../nucleo/estado/layout';
 import { nomeManobrista, useManobristas } from '../../nucleo/estado/manobristas';
 import { nomeUnidade, useUnidades } from '../../nucleo/estado/unidades';
-import { AcaoFicha, Ficha, MODALIDADES_CUSTO, RegistroFicha, SituacaoFicha } from '../../nucleo/modelos';
+import { AcaoFicha, Ficha, MODALIDADES_CUSTO, RegistroFicha, SituacaoFicha, valoresOcultos } from '../../nucleo/modelos';
 import { calcLiquidoCartao, calcTaxaDescontada, calcTotalDespesas, calcTotalDiarias } from '../../nucleo/servicos/calc';
 import { falaEventos, useFalaEvento } from '../../nucleo/servicos/falas-estado';
 import { fichaForaDoPadrao, textoForaDoPadrao } from '../../nucleo/servicos/falas-mes';
 import { notificacoesServico } from '../../nucleo/servicos/notificacoes';
 import { MESES, TODAS_UNIDADES } from '../../nucleo/servicos/periodo';
 import { podeAcessar } from '../../nucleo/servicos/permissoes';
+import { recadoDiasFichas } from '../../nucleo/servicos/permissoes-perfil';
 import { reagir } from '../../nucleo/servicos/reacoes';
 import { agruparFichas, diaCurto, GrupoFichas, ModoAgrupar, MODOS_AGRUPAR, situacaoDe } from './agrupar';
 import { CorrigirDataDialogo } from './CorrigirDataDialogo';
@@ -89,12 +90,13 @@ export default function ListaFichas() {
   const isMobile = useIsMobile();
   const navegar = useNavigate();
   const nivel = useNivel();
+  const permissoes = usePermissoes();
   const todas = useFichas((s) => s.fichas);
   const despesas = useDespesas((s) => s.despesas);
   const unidades = useUnidades((s) => s.unidades);
   const manobristas = useManobristas((s) => s.manobristas);
   const anos = useMemo(() => anosDisponiveis(todas, despesas), [todas, despesas]);
-  const podeEditar = podeAcessar(nivel, 'fichas/:id/editar');
+  const podeEditar = podeAcessar(nivel, 'fichas/:id/editar', permissoes);
   const podeLancar = podeAcessar(nivel, 'fichas/nova');
   const ehProprietario = nivel === 'Proprietário';
   /** Gerente/operador sem nenhuma unidade liberada: não há o que lançar nem ver; explica o caminho. */
@@ -128,6 +130,11 @@ export default function ListaFichas() {
   const ordenadas = useMemo(() => grupos.flatMap((g) => g.fichas), [grupos]);
   const paginacao = usePaginar(ordenadas);
   const resumo = useMemo(() => resumirFichas(fichas), [fichas]);
+  /** Perfil sem "ver valores" (ou ficha que chegou sem dinheiro): some o que é faturamento e resultado, sem R$ 0,00 falso. */
+  const semDinheiro = !permissoes.verValores || fichas.some(valoresOcultos);
+  const recadoDias = recadoDiasFichas(permissoes.diasFichasPassadas);
+  /** Dinheiro de uma ficha, ou "—" quando está oculto para este perfil. */
+  const dinheiroDe = (ficha: Ficha, valor: number | null | undefined) => (valoresOcultos(ficha) ? '—' : moeda(valor));
   const custoManobrista = useMemo(
     () => calcTotalDiarias(fichas.flatMap((ficha) => ficha.manobristas.filter((linha) => linha.manobristaId === manobristaId))),
     [fichas, manobristaId],
@@ -396,8 +403,9 @@ export default function ListaFichas() {
     taxaDescontada: calcTaxaDescontada(detalhe.valorCartao, detalhe.taxaMaquininha),
     liquidoCartao: calcLiquidoCartao(detalhe.valorCartao, detalhe.taxaMaquininha),
     totalDiarias: calcTotalDiarias(detalhe.manobristas),
-    totalDespesas: calcTotalDespesas(detalhe.despesasAdicionais),
+    totalDespesas: calcTotalDespesas(detalhe.despesasAdicionais ?? []),
   };
+  const ocultoNoDetalhe = !!detalhe && valoresOcultos(detalhe);
   const motivoObrigatorio = acao === 'DEVOLVER' || acao === 'REABRIR';
   const refEtapa = (el: HTMLElement | null) => { focoEtapa.current = el; };
   const indiceDetalhe = detalhe ? navegaveis.findIndex((f) => f.id === detalhe.id) : -1;
@@ -458,7 +466,7 @@ export default function ListaFichas() {
         <span className="grupo-cab__titulo">{grupo.titulo}</span>
         <span className="grupo-cab__contador">{grupo.fichas.length}</span>
         <span className="grupo-cab__resumo">
-          {numero(grupo.resumo.carros)} carros · <span className={classeSaldo(grupo.resumo.liquido)}>{moeda(grupo.resumo.liquido)}</span>
+          {numero(grupo.resumo.carros)} carros{!semDinheiro && <> · <span className={classeSaldo(grupo.resumo.liquido)}>{moeda(grupo.resumo.liquido)}</span></>}
         </span>
       </button>
     );
@@ -510,6 +518,13 @@ export default function ListaFichas() {
           )}
         </AnimatePresence>
 
+        {recadoDias && (
+          <p className="recado-dias" role="note">
+            <Icone nome="info" tamanho={15} />
+            {recadoDias}
+          </p>
+        )}
+
         <div data-tour="filtros-fichas">
           <BarraFiltros busca={busca} aoBuscar={(texto) => filtros.definir({ busca: texto })} placeholder="Buscar unidade ou data…"
             ativos={filtrosAtivos} aoLimpar={() => filtros.definir({ busca: '', mes: referencia.mes, ano: referencia.ano, unidadeId: TODAS_UNIDADES, manobristaId: null, situacao: 'TODAS', ordem: 'recentes' })}
@@ -537,8 +552,12 @@ export default function ListaFichas() {
         <section className="pf-grid-kpi">
           <CartaoKpi rotulo="Fichas" icone="fichas" valor={numero(resumo.fichas)} numero={resumo.fichas} formato={numero} />
           <CartaoKpi rotulo="Carros" icone="carros" valor={numero(resumo.carros)} numero={resumo.carros} formato={numero} />
-          <CartaoKpi rotulo="Total bruto" icone="dinheiro" valor={moeda(resumo.bruto)} numero={resumo.bruto} formato={moeda} />
-          <CartaoKpi rotulo="Líquido" icone="tendencia" valor={moeda(resumo.liquido)} numero={resumo.liquido} formato={moeda} tom={resumo.liquido >= 0 ? 'success' : 'danger'} />
+          {!semDinheiro && (
+            <>
+              <CartaoKpi rotulo="Total bruto" icone="dinheiro" valor={moeda(resumo.bruto)} numero={resumo.bruto} formato={moeda} />
+              <CartaoKpi rotulo="Líquido" icone="tendencia" valor={moeda(resumo.liquido)} numero={resumo.liquido} formato={moeda} tom={resumo.liquido >= 0 ? 'success' : 'danger'} />
+            </>
+          )}
         </section>
 
         {/* Listagem */}
@@ -570,7 +589,7 @@ export default function ListaFichas() {
                       onClick={() => abrirDetalhe(ficha)}>
                       <span className="card-ficha__topo">
                         <span className="card-ficha__data">{dataBr(ficha.data)} <small>{diaCurto(ficha.data)}</small></span>
-                        <span className={`card-ficha__valor ${classeSaldo(ficha.totalLiquido)}`}>{moeda(ficha.totalLiquido)}</span>
+                        {!semDinheiro && <span className={`card-ficha__valor ${classeSaldo(ficha.totalLiquido)}`}>{dinheiroDe(ficha, ficha.totalLiquido)}</span>}
                       </span>
                       <span className="card-ficha__meta">
                         {nomeUnidade(unidades, ficha.unidadeId)} · <Turno ficha={ficha} />
@@ -592,7 +611,8 @@ export default function ListaFichas() {
                   <thead>
                     <tr>
                       <th>Data</th><th>Unidade</th><th className="col-secundaria">Turno</th><th>Tickets</th>
-                      <th className="num">Carros</th><th className="num col-secundaria">Bruto</th><th className="num">Líquido</th>
+                      <th className="num">Carros</th>
+                      {!semDinheiro && <><th className="num col-secundaria">Bruto</th><th className="num">Líquido</th></>}
                       {agrupar !== 'situacao' && <th>Situação</th>}
                       <th className="actions"><span className="pf-sr-only">Ações</span></th>
                     </tr>
@@ -600,7 +620,7 @@ export default function ListaFichas() {
                   {gruposDaPagina.map((grupo) => (
                     <tbody key={grupo.chave}>
                       {agrupar !== 'nenhum' && (
-                        <tr className="linha-grupo"><th colSpan={agrupar !== 'situacao' ? 9 : 8} scope="colgroup">{cabecalhoGrupo(grupo)}</th></tr>
+                        <tr className="linha-grupo"><th colSpan={(semDinheiro ? 6 : 8) + (agrupar !== 'situacao' ? 1 : 0)} scope="colgroup">{cabecalhoGrupo(grupo)}</th></tr>
                       )}
                       {!recolhidos.has(grupo.chave) && grupo.fichasPagina.map((ficha) => {
                         indiceNavegavel += 1;
@@ -617,8 +637,12 @@ export default function ListaFichas() {
                             <td className="col-secundaria"><Turno ficha={ficha} /></td>
                             <td><Tickets ficha={ficha} /></td>
                             <td className="num">{numero(ficha.totalCarros)}</td>
-                            <td className="num col-secundaria">{moeda(ficha.totalBruto)}</td>
-                            <td className={`num ${classeSaldo(ficha.totalLiquido)}`}>{moeda(ficha.totalLiquido)}</td>
+                            {!semDinheiro && (
+                              <>
+                                <td className="num col-secundaria">{dinheiroDe(ficha, ficha.totalBruto)}</td>
+                                <td className={`num ${valoresOcultos(ficha) ? '' : classeSaldo(ficha.totalLiquido)}`}>{dinheiroDe(ficha, ficha.totalLiquido)}</td>
+                              </>
+                            )}
                             {agrupar !== 'situacao' && <td><Situacao tipo={ficha.situacao} estilo="texto" /></td>}
                             <td className="actions">
                               <span className="acoes-linha">
@@ -710,11 +734,19 @@ export default function ListaFichas() {
               <div className="det__linha"><dt>Situação</dt><dd>{ROTULO_SITUACAO_FILTRO[situacaoDe(detalhe)]}</dd></div>
               {detalhe.fechadoEm && <div className="det__linha"><dt>Fechada em</dt><dd>{dataHora(detalhe.fechadoEm, 'dd/MM/yyyy HH:mm', '-0300')}</dd></div>}
 
-              {detalhe.valorInicialCaixa != null && <div className="det__linha"><dt>Caixa inicial</dt><dd>{moeda(detalhe.valorInicialCaixa)}</dd></div>}
-              {detalhe.valorFinalCaixa != null && <div className="det__linha"><dt>Caixa final</dt><dd>{moeda(detalhe.valorFinalCaixa)}</dd></div>}
+              {!ocultoNoDetalhe && detalhe.valorInicialCaixa != null && <div className="det__linha"><dt>Caixa inicial</dt><dd>{moeda(detalhe.valorInicialCaixa)}</dd></div>}
+              {!ocultoNoDetalhe && detalhe.valorFinalCaixa != null && <div className="det__linha"><dt>Caixa final</dt><dd>{moeda(detalhe.valorFinalCaixa)}</dd></div>}
             </dl>
 
             <p className="det__titulo">Caixa</p>
+            {ocultoNoDetalhe ? (
+              <>
+                <dl className="det det--caixa">
+                  <div className="det__linha"><dt>Custo da equipe ({detalhe.manobristas.length})</dt><dd>{moeda(calculos.totalDiarias)}</dd></div>
+                </dl>
+                <p className="det__nota">Os valores em dinheiro desta ficha não aparecem para o seu perfil.</p>
+              </>
+            ) : (
             <dl className="det det--caixa">
               <div className="det__linha"><dt><Icone nome="dinheiro" tamanho={15} />Dinheiro</dt><dd>{moeda(detalhe.valorDinheiro)}</dd></div>
               <div className="det__linha"><dt><Icone nome="cartao" tamanho={15} />Cartão</dt><dd>{moeda(detalhe.valorCartao)}</dd></div>
@@ -728,6 +760,7 @@ export default function ListaFichas() {
                 <dd className={classeSaldo(detalhe.totalLiquido)}>{moeda(detalhe.totalLiquido)}</dd>
               </div>
             </dl>
+            )}
 
             {detalhe.manobristas.length > 0 && (
               <>
@@ -743,11 +776,11 @@ export default function ListaFichas() {
               </>
             )}
 
-            {detalhe.despesasAdicionais.length > 0 && (
+            {(detalhe.despesasAdicionais?.length ?? 0) > 0 && (
               <>
                 <p className="det__titulo">Despesas adicionais</p>
                 <ul className="det__lista">
-                  {detalhe.despesasAdicionais.map((d, i) => <li key={`${d.descricao}-${i}`}><span>{d.descricao}</span><span>{moeda(d.valor)}</span></li>)}
+                  {(detalhe.despesasAdicionais ?? []).map((d, i) => <li key={`${d.descricao}-${i}`}><span>{d.descricao}</span><span>{ocultoNoDetalhe ? '—' : moeda(d.valor)}</span></li>)}
                 </ul>
               </>
             )}
@@ -797,7 +830,7 @@ export default function ListaFichas() {
                   </>
                 ) : acao === 'FECHAR' ? (
                   <>
-                    {detalhe.totalLiquido < 0 && (
+                    {!ocultoNoDetalhe && detalhe.totalLiquido < 0 && (
                       <p className="det__saldo-alerta"><Icone nome="alerta" tamanho={16} />A ficha tem saldo negativo de {moeda(detalhe.totalLiquido)}. Confira os recebimentos e os custos antes de fechar.</p>
                     )}
                     <FichaPapel ficha={detalhe} unidade={nomeUnidade(unidades, detalhe.unidadeId)} fechada={rasgando} />

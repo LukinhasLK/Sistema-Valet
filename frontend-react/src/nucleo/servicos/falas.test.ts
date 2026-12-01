@@ -168,6 +168,10 @@ describe('regras do balão', () => {
     expect(rotaPermiteFala('/app/fichas', 'Gerente', 'faixa')).toBe(true);
     expect(rotaPermiteFala('/app/fichas/nova', 'Operador', 'faixa')).toBe(false);
     expect(rotaPermiteFala('/app/fichas/3/editar', 'Gerente', 'faixa')).toBe(false);
+    // Gerente sem Dashboard começa em Fichas, e o balão vai junto.
+    const semPainel = { diasFichasPassadas: null, verValores: true, verPainelRelatorios: false, pagarManobristas: true, editarFichas: true };
+    expect(rotaPermiteFala('/app/fichas', 'Gerente', 'balao', semPainel)).toBe(true);
+    expect(rotaPermiteFala('/app/dashboard', 'Gerente', 'balao', semPainel)).toBe(false);
   });
 });
 

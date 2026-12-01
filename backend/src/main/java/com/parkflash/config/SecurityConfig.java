@@ -50,7 +50,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/agenda/*.ics").permitAll()
                         .requestMatchers("/api/agenda/link").hasAnyRole(GESTAO)
 
-                        .requestMatchers("/api/usuarios/**", "/api/unidades/*/auditoria", "/api/relatorios/divisao-lucro").hasRole(PROPRIETARIO)
+                        .requestMatchers("/api/usuarios/**", "/api/unidades/*/auditoria", "/api/relatorios/divisao-lucro", "/api/permissoes-perfil/**").hasRole(PROPRIETARIO)
                         .requestMatchers("/api/socios/**").hasRole(PROPRIETARIO)
                         .requestMatchers(HttpMethod.GET, "/api/sociedade").hasAnyRole(PROPRIETARIO, "SOCIO")
 

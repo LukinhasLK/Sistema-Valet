@@ -5,6 +5,7 @@ import com.parkflash.dominio.Ficha;
 import com.parkflash.dominio.NivelAcesso;
 import com.parkflash.dominio.ModalidadeCusto;
 import com.parkflash.dominio.SituacaoFicha;
+import com.parkflash.dominio.Turno;
 import com.parkflash.web.dto.CorrecaoDataRequest;
 import com.parkflash.web.dto.TransicaoFicha;
 import com.parkflash.seguranca.UsuarioLogado;
@@ -47,10 +48,12 @@ public class FichaService {
     private final PagamentoManobristaService pagamentos;
     private final EventosNotificacao notificacoes;
     private final EventoFinanceiroService financeiroEventos;
+    private final PermissoesPerfilService permissoes;
 
     public FichaService(FichaRepository fichas, UnidadeRepository unidades, ManobristaRepository manobristas, JdbcClient jdbc,
                         PagamentoManobristaService pagamentos, EventosNotificacao notificacoes,
-                        EventoFinanceiroService financeiroEventos) {
+                        EventoFinanceiroService financeiroEventos, PermissoesPerfilService permissoes) {
+        this.permissoes = permissoes;
         this.financeiroEventos = financeiroEventos;
         this.fichas = fichas;
         this.unidades = unidades;
@@ -61,22 +64,52 @@ public class FichaService {
     }
 
     @Transactional(readOnly = true)
-    public List<FichaResponse> listar(AcessoUnidades acesso) {
-        var registros = acesso.todas() ? fichas.findAllByOrderByDataDescIdDesc()
-                : fichas.findByUnidadeIdInOrderByDataDescIdDesc(acesso.unidades());
-        return registros.stream().map(FichaResponse::de).toList();
+    public List<FichaResponse> listar(UsuarioLogado ator) {
+        var acesso = AcessoUnidades.de(ator);
+        var perm = permissoes.efetivas(ator);
+        // Limite de dias do perfil: só de hoje - N em diante (fichas futuras continuam aparecendo).
+        var hoje = hoje();
+        // A noite de "minima - 1" também entra (caixa que fecha depois da meia-noite): busca um dia a mais e filtra.
+        var minima = perm.dataMinima(hoje) == null ? null : perm.dataMinima(hoje).minusDays(1);
+        var registros = minima == null
+                ? (acesso.todas() ? fichas.findAllByOrderByDataDescIdDesc()
+                        : fichas.findByUnidadeIdInOrderByDataDescIdDesc(acesso.unidades()))
+                : (acesso.todas() ? fichas.findByDataGreaterThanEqualOrderByDataDescIdDesc(minima)
+                        : fichas.findByUnidadeIdInAndDataGreaterThanEqualOrderByDataDescIdDesc(acesso.unidades(), minima));
+        return registros.stream().filter(f -> perm.dentroDoLimite(f.getData(), f.getTurno(), hoje))
+                .map(f -> FichaResponse.de(f).para(perm)).toList();
+    }
+
+    /** 403 quando a data é mais antiga que o limite de dias do perfil. */
+    private static void exigirPodeEditar(PermissoesEfetivas perm) {
+        if (!perm.editarFichas()) throw PermissoesPerfilService.negado("Seu perfil não pode editar fichas.");
+    }
+
+    private void exigirDentroDoLimite(PermissoesEfetivas perm, java.time.LocalDate data, com.parkflash.dominio.Turno turno) {
+        if (!perm.dentroDoLimite(data, turno, hoje())) {
+            throw PermissoesPerfilService.negado(perm.mensagemLimite());
+        }
     }
 
     @Transactional(readOnly = true)
-    public FichaResponse detalhar(Long id, AcessoUnidades acesso) {
+    public FichaResponse detalhar(Long id, UsuarioLogado ator) {
         Ficha ficha = buscar(id);
-        acesso.exigir(ficha.getUnidadeId());
-        return FichaResponse.de(ficha);
+        AcessoUnidades.de(ator).exigir(ficha.getUnidadeId());
+        var perm = permissoes.efetivas(ator);
+        exigirDentroDoLimite(perm, ficha.getData(), ficha.getTurno());
+        return FichaResponse.de(ficha).para(perm);
     }
 
     @Transactional
     public FichaResponse criar(FichaRequest pedido, UsuarioLogado ator) {
         AcessoUnidades.de(ator).exigir(pedido.unidadeId());
+        var perm = permissoes.efetivas(ator);
+        exigirDentroDoLimite(perm, pedido.data(), pedido.turno());
+        if (!perm.pagarManobristas() && ator.nivel() != NivelAcesso.OPERADOR
+                && Objects.requireNonNullElse(pedido.manobristas(), List.<ManobristaFichaDto>of()).stream()
+                        .anyMatch(m -> Boolean.TRUE.equals(m.pagaNaFicha()) && m.diaria().signum() > 0)) {
+            throw PermissoesPerfilService.negado("Seu perfil não pode registrar pagamentos.");
+        }
         if (fichas.existsByDataAndUnidadeIdAndTurno(pedido.data(), pedido.unidadeId(), pedido.turno())) {
             throw duplicada();
         }
@@ -101,11 +134,11 @@ public class FichaService {
         notificacoes.registrar(CategoriaNotificacao.FICHA_CRIADA, ficha.getId(), ficha.getUnidadeId());
         // Antes da virada do controle de diárias o sistema não controla diárias: a ficha salva só com a equipe e os valores.
         var corte = inicioControleDiarias();
-        if (corte != null && ficha.getData().isBefore(corte)) return FichaResponse.de(ficha);
+        if (corte != null && ficha.getData().isBefore(corte)) return FichaResponse.de(ficha).para(perm);
         for (var linha : equipe.stream().sorted(java.util.Comparator.comparing(ManobristaFichaDto::manobristaId)).toList()) {
             registrarDiaria(ficha, linha, ator);
         }
-        return FichaResponse.de(ficha);
+        return FichaResponse.de(ficha).para(perm);
     }
 
     @Transactional(readOnly = true)
@@ -144,6 +177,10 @@ public class FichaService {
         var acesso = AcessoUnidades.de(ator);
         acesso.exigir(ficha.getUnidadeId());
         acesso.exigir(pedido.unidadeId());
+        var perm = permissoes.efetivas(ator);
+        exigirDentroDoLimite(perm, ficha.getData(), ficha.getTurno());
+        exigirDentroDoLimite(perm, pedido.data(), pedido.turno());
+        exigirPodeEditar(perm);
         exigirEdicao(ficha);
         verificarDiariasReconhecidas(id, ficha, pedido);
         if (!ficha.getData().equals(pedido.data()) || !ficha.getUnidadeId().equals(pedido.unidadeId())) {
@@ -162,7 +199,7 @@ public class FichaService {
         }
         preencher(ficha, pedido);
         auditar(ficha, ator.id(), "ALTERAR", null);
-        return FichaResponse.de(ficha);
+        return FichaResponse.de(ficha).para(perm);
     }
 
     /**
@@ -310,6 +347,9 @@ public class FichaService {
         bloquear(fichas, id);
         Ficha ficha = buscar(id);
         AcessoUnidades.de(ator).exigir(ficha.getUnidadeId());
+        var perm = permissoes.efetivas(ator);
+        exigirDentroDoLimite(perm, ficha.getData(), ficha.getTurno());
+        exigirPodeEditar(perm);
         exigirEdicao(ficha);
         if (jdbc.sql("SELECT COUNT(*) FROM diaria_a_pagar WHERE ficha_id = :id")
                 .param("id", id).query(Long.class).single() > 0) {
@@ -324,9 +364,12 @@ public class FichaService {
         bloquear(fichas, id);
         Ficha ficha = buscar(id);
         AcessoUnidades.de(ator).exigir(ficha.getUnidadeId());
+        var perm = permissoes.efetivas(ator);
+        exigirDentroDoLimite(perm, ficha.getData(), ficha.getTurno());
         if (pedido.acao() != TransicaoFicha.Acao.ENVIAR && ator.nivel() == NivelAcesso.OPERADOR) {
             throw new AccessDeniedException("Somente a gestão pode decidir a conferência da ficha.");
         }
+        if (pedido.acao() != TransicaoFicha.Acao.ENVIAR) exigirPodeEditar(perm);
         String motivo = pedido.justificativa() == null ? null : pedido.justificativa().strip();
         SituacaoFicha destino = switch (pedido.acao()) {
             case ENVIAR -> depoisDe(ficha, SituacaoFicha.EM_EDICAO, SituacaoFicha.PRONTA);
@@ -346,7 +389,7 @@ public class FichaService {
             notificacoes.registrar(CategoriaNotificacao.FICHA_AGUARDANDO_FECHAMENTO,
                     ficha.getId() + ":" + UUID.randomUUID(), ficha.getId(), null, List.of(ficha.getUnidadeId()));
         }
-        return FichaResponse.de(ficha);
+        return FichaResponse.de(ficha).para(perm);
     }
 
     @Transactional
@@ -355,6 +398,7 @@ public class FichaService {
         bloquear(fichas, id);
         Ficha ficha = buscar(id);
         AcessoUnidades.de(ator).exigir(ficha.getUnidadeId());
+        exigirDentroDoLimite(permissoes.efetivas(ator), ficha.getData(), ficha.getTurno());
         boolean existe = jdbc.sql("SELECT EXISTS (SELECT 1 FROM ficha_historico WHERE ficha_id = :id AND acao = 'DIVERGENCIA')")
                 .param("id", id).query(Boolean.class).single();
         if (existe) return;
@@ -363,10 +407,14 @@ public class FichaService {
     }
 
     @Transactional(readOnly = true)
-    public List<TransicaoFicha.Registro> historico(Long id, AcessoUnidades acesso) {
-        var unidade = jdbc.sql("SELECT unidade_id FROM ficha WHERE id = :id").param("id", id)
-                .query(Long.class).optional().orElseThrow(() -> new NaoEncontradoException("Ficha não encontrada."));
-        acesso.exigir(unidade);
+    public List<TransicaoFicha.Registro> historico(Long id, UsuarioLogado ator) {
+        var acesso = AcessoUnidades.de(ator);
+        var dados = jdbc.sql("SELECT unidade_id, data, turno FROM ficha WHERE id = :id").param("id", id)
+                .query((rs, n) -> new Object[]{rs.getLong("unidade_id"), rs.getObject("data", java.time.LocalDate.class),
+                        Turno.valueOf(rs.getString("turno"))})
+                .optional().orElseThrow(() -> new NaoEncontradoException("Ficha não encontrada."));
+        acesso.exigir((Long) dados[0]);
+        exigirDentroDoLimite(permissoes.efetivas(ator), (java.time.LocalDate) dados[1], (Turno) dados[2]);
         String sql = """
                 SELECT h.acao, u.nome AS ator, h.justificativa, h.registrado_em
                 FROM ficha_historico h JOIN usuario u ON u.id = h.ator_id

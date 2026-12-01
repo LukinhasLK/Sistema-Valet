@@ -3,7 +3,7 @@ import { dataBr, moeda, numero } from '../../compartilhado/formatos';
 import { reduzido } from '../../compartilhado/movimento';
 import { PerdidinhoTardio } from '../../compartilhado/perdidinho';
 import { useGestoAoMontar } from '../../compartilhado/perdidinho/useGestoAoMontar';
-import { Ficha } from '../../nucleo/modelos';
+import { Ficha, valoresOcultos } from '../../nucleo/modelos';
 import { usePresencaPerdidinho } from '../../nucleo/servicos/pendencias';
 import './ficha-papel.scss';
 
@@ -22,6 +22,8 @@ interface Props {
  */
 export function FichaPapel({ ficha, unidade, fechada, mascote = true }: Props) {
   const turno = ficha.turno === 'noite' ? 'Noite' : 'Dia';
+  const oculto = valoresOcultos(ficha);
+  const dinheiro = (valor: number) => (oculto ? '—' : moeda(valor));
   const serie = String(ficha.id).padStart(6, '0');
   // Com o mascote do carimbo à vista, o do menu vira silhueta (um Perdidinho com olhos por vez).
   const raiz = useRef<HTMLElement>(null);
@@ -50,8 +52,8 @@ export function FichaPapel({ ficha, unidade, fechada, mascote = true }: Props) {
           <dl className="papel__linhas">
             <div><dt>Tickets</dt><dd>#{ficha.fichaInicio} a #{ficha.fichaFim}</dd></div>
             <div><dt>Carros</dt><dd>{numero(ficha.totalCarros)}</dd></div>
-            <div><dt>Faturamento</dt><dd>{moeda(ficha.totalBruto)}</dd></div>
-            <div className="papel__liquido"><dt>Líquido do turno</dt><dd>{moeda(ficha.totalLiquido)}</dd></div>
+            <div><dt>Faturamento</dt><dd>{dinheiro(ficha.totalBruto)}</dd></div>
+            <div className="papel__liquido"><dt>Líquido do turno</dt><dd>{dinheiro(ficha.totalLiquido)}</dd></div>
           </dl>
 
           <p className="papel__carimbo" aria-hidden={!fechada}>Fechada</p>
@@ -62,7 +64,7 @@ export function FichaPapel({ ficha, unidade, fechada, mascote = true }: Props) {
         <div className="papel__canhoto" aria-hidden="true">
           <span className="papel__serie papel__serie--canhoto">Nº {serie}</span>
           <span>{dataBr(ficha.data)} · {turno}</span>
-          <strong>{moeda(ficha.totalLiquido)}</strong>
+          <strong>{dinheiro(ficha.totalLiquido)}</strong>
         </div>
       </div>
     </pf-ficha-papel>

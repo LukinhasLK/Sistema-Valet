@@ -45,8 +45,8 @@ public class AgendaService {
     }
 
     @Transactional(readOnly = true)
-    public List<Evento> eventos(AcessoUnidades acesso, Long unidade, LocalDate de, LocalDate ate, int pagina) {
-        return consultar("evento", acesso, unidade, de, ate, pagina).query(Evento.class).list();
+    public List<Evento> eventos(AcessoUnidades acesso, PermissoesEfetivas perm, Long unidade, LocalDate de, LocalDate ate, int pagina) {
+        return consultar("evento", acesso, unidade, de, ate, pagina).query(AgendaService::eventoDe).list().stream().map(e -> e.para(perm)).toList();
     }
 
     @Transactional(readOnly = true)
@@ -62,10 +62,10 @@ public class AgendaService {
         return linhas.stream().map(e -> e.comEquipe(equipes.getOrDefault(e.id(), List.of()))).toList();
     }
 
-    public Evento evento(long id, AcessoUnidades acesso) {
+    public Evento evento(long id, AcessoUnidades acesso, PermissoesEfetivas perm) {
         var evento = buscarEvento(id, false);
         acesso.exigir(evento.unidadeId());
-        return evento;
+        return evento.para(perm);
     }
 
     @Transactional(readOnly = true)
@@ -75,8 +75,12 @@ public class AgendaService {
         return escala.comEquipe(equipe(id));
     }
 
-    @Transactional
     public Evento salvarEvento(Long id, Evento pedido, AcessoUnidades acesso) {
+        return salvarEvento(id, pedido, acesso, PermissoesEfetivas.TUDO);
+    }
+
+    @Transactional
+    public Evento salvarEvento(Long id, Evento pedido, AcessoUnidades acesso, PermissoesEfetivas perm) {
         acesso.exigir(pedido.unidadeId());
         Evento atual = id == null ? null : buscarEvento(id, true);
         if (atual != null) acesso.exigir(atual.unidadeId());
@@ -110,18 +114,21 @@ public class AgendaService {
                 VALUES (:unidade, :nome, :contratante, :local, :inicio, :fim, :veiculos, :capacidade,
                     :equipe, :responsavel, :contrato, :despesas, :situacao, :obs)
                 """ : "UPDATE evento SET " + campos + " WHERE id = :id";
+        // Quem não vê valores não grava nem apaga: mantém o que já está no banco (ou null num evento novo).
+        var contrato = perm.verValores() ? pedido.valorContratado() : atual == null ? null : atual.valorContratado();
+        var despesas = perm.verValores() ? pedido.despesasPrevistas() : atual == null ? null : atual.despesasPrevistas();
         var comando = jdbc.sql(sql).param("unidade", pedido.unidadeId()).param("nome", pedido.nome().strip())
                 .param("contratante", pedido.contratante().strip()).param("local", pedido.local().strip())
                 .param("inicio", pedido.inicio()).param("fim", pedido.fim()).param("veiculos", pedido.veiculosPrevistos())
                 .param("capacidade", pedido.capacidade()).param("equipe", pedido.equipePrevista())
-                .param("responsavel", pedido.responsavel().strip()).param("contrato", pedido.valorContratado(), Types.DECIMAL)
-                .param("despesas", pedido.despesasPrevistas(), Types.DECIMAL).param("situacao", pedido.situacao().name())
+                .param("responsavel", pedido.responsavel().strip()).param("contrato", contrato, Types.DECIMAL)
+                .param("despesas", despesas, Types.DECIMAL).param("situacao", pedido.situacao().name())
                 .param("obs", pedido.observacoes(), Types.VARCHAR);
         long salvo = salvar(id, comando);
         // Cancelar também passa por aqui (situação CANCELADO). O Google só é tocado depois do commit.
         marcarPendenteNoGoogle(TipoItemAgenda.EVENTO, salvo);
         eventos.publishEvent(new ItemAgendaAlterado(TipoItemAgenda.EVENTO, salvo));
-        return buscarEvento(salvo, false);
+        return buscarEvento(salvo, false).para(perm);
     }
 
     @Transactional
@@ -261,9 +268,18 @@ public class AgendaService {
         return Objects.requireNonNull(chave.getKey()).longValue();
     }
 
+    /** Mapeia à mão: o campo de saída valoresOcultos não existe na tabela. */
+    private static Evento eventoDe(java.sql.ResultSet rs, int linha) throws java.sql.SQLException {
+        return new Evento(rs.getLong("id"), rs.getLong("unidade_id"), rs.getString("nome"), rs.getString("contratante"),
+                rs.getString("local"), rs.getObject("inicio", LocalDateTime.class), rs.getObject("fim", LocalDateTime.class),
+                rs.getInt("veiculos_previstos"), rs.getInt("capacidade"), rs.getInt("equipe_prevista"),
+                rs.getString("responsavel"), rs.getBigDecimal("valor_contratado"), rs.getBigDecimal("despesas_previstas"),
+                SituacaoEvento.valueOf(rs.getString("situacao")), rs.getString("observacoes"));
+    }
+
     private Evento buscarEvento(long id, boolean bloquear) {
         return jdbc.sql("SELECT * FROM evento WHERE id = :id" + (bloquear ? " FOR UPDATE" : ""))
-                .param("id", id).query(Evento.class).optional().orElseThrow(() -> new NaoEncontradoException("Evento não encontrado."));
+                .param("id", id).query(AgendaService::eventoDe).optional().orElseThrow(() -> new NaoEncontradoException("Evento não encontrado."));
     }
 
     private EscalaBase buscarEscala(long id, boolean bloquear) {

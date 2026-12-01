@@ -38,7 +38,7 @@ export function reiniciarDadosServidorFalas(): void {
 
 const FILTRO_VAZIO = { inicio: '', fim: '', manobristaId: 0, unidadeId: 0, busca: '', situacao: '' as const };
 
-async function buscar(usuarioId: number, nivel: NivelAcesso, dia: string): Promise<void> {
+async function buscar(usuarioId: number, nivel: NivelAcesso, dia: string, pagar: boolean): Promise<void> {
   const parcial = (p: Partial<DadosServidorFalas>) => {
     const atual = useDadosServidorFalas.getState();
     // Resposta atrasada de outro usuário ou de outro dia é descartada.
@@ -47,9 +47,12 @@ async function buscar(usuarioId: number, nivel: NivelAcesso, dia: string): Promi
   };
   const tarefas: Promise<void>[] = [
     api.get<ConquistasServidor>('/conquistas').then((c) => parcial({ conquistas: c })).catch(() => undefined),
-    pagamentosServico.resumo(FILTRO_VAZIO)
-      .then((r) => parcial({ diarias: { manobristas: r.manobristasPendentes, valor: r.aPagar } })).catch(() => undefined),
   ];
+  // Gerente sem "Pagar manobristas" não tem acesso ao resumo de diárias.
+  if (pagar) {
+    tarefas.push(pagamentosServico.resumo(FILTRO_VAZIO)
+      .then((r) => parcial({ diarias: { manobristas: r.manobristasPendentes, valor: r.aPagar } })).catch(() => undefined));
+  }
   // O resultado do mês só vale nos 3 primeiros dias e só o proprietário o vê.
   if (nivel === 'Proprietário' && Number(dia.slice(8, 10)) <= 3) {
     const ant = mesAnteriorDe(dia);
@@ -60,7 +63,7 @@ async function buscar(usuarioId: number, nivel: NivelAcesso, dia: string): Promi
 }
 
 /** Dispara a busca (uma por usuário e dia) quando `ativo`. */
-export function useBuscarDadosDasFalas(usuarioId: number | null, nivel: NivelAcesso | null, ativo: boolean): DadosServidorFalas {
+export function useBuscarDadosDasFalas(usuarioId: number | null, nivel: NivelAcesso | null, ativo: boolean, pagar = true): DadosServidorFalas {
   const estado = useDadosServidorFalas();
   const dia = diaSP();
   const permitido = usuarioId !== null && (nivel === 'Proprietário' || nivel === 'Gerente');
@@ -70,8 +73,8 @@ export function useBuscarDadosDasFalas(usuarioId: number | null, nivel: NivelAce
     if (buscando.has(chave)) return;
     buscando.add(chave);
     useDadosServidorFalas.setState({ ...VAZIO, usuarioId, dia });
-    void buscar(usuarioId, nivel, dia);
-  }, [ativo, permitido, usuarioId, nivel, dia]);
+    void buscar(usuarioId, nivel, dia, pagar);
+  }, [ativo, permitido, usuarioId, nivel, dia, pagar]);
   const vale = permitido && estado.usuarioId === usuarioId && estado.dia === dia;
   const { conquistas, lucroMesAnterior, diarias } = estado;
   return useMemo(

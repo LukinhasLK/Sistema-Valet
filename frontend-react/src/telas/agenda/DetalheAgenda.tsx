@@ -3,6 +3,7 @@ import { diaCurto, formatarDuracao, minutosEntre, parteData, parteHora, somarDia
 import { moeda } from '../../compartilhado/formatos';
 import { Icone } from '../../compartilhado/Icone';
 import { Modal } from '../../compartilhado/Modal';
+import { usePermissoes } from '../../nucleo/estado/auth';
 import { nomeManobrista, useManobristas } from '../../nucleo/estado/manobristas';
 import { nomeUnidade, useUnidades } from '../../nucleo/estado/unidades';
 import { agendaServico, Escala, Evento } from '../../nucleo/servicos/agenda';
@@ -49,6 +50,7 @@ interface Props {
 
 /** Detalhe de leitura de um evento ou de uma escala (painel lateral no desktop, folha no celular). */
 export function DetalheAgenda({ alvo, aoFechar, aoEditar, aoAbrirEvento, aoAbrirEscala, cabecalho }: Props) {
+  const verValores = usePermissoes().verValores;
   const unidades = useUnidades((s) => s.unidades);
   const manobristas = useManobristas((s) => s.manobristas);
   const [eventoVinculado, setEventoVinculado] = useState<Evento | null>(null);
@@ -76,7 +78,7 @@ export function DetalheAgenda({ alvo, aoFechar, aoEditar, aoAbrirEvento, aoAbrir
 
   const rodape = (
     <div className="agd__acoes">
-      {alvo.tipo === 'evento' && alvo.item.id && <FinanceiroEvento id={alvo.item.id} nome={alvo.item.nome} />}
+      {verValores && alvo.tipo === 'evento' && alvo.item.id && <FinanceiroEvento id={alvo.item.id} nome={alvo.item.nome} />}
       <button type="button" className="pf-btn pf-btn--primary" data-acao="editar" onClick={aoEditar}>
         <Icone nome="editar" tamanho={16} /> Editar
       </button>
@@ -117,6 +119,7 @@ export function DetalheAgenda({ alvo, aoFechar, aoEditar, aoAbrirEvento, aoAbrir
   }
 
   const v = alvo.item;
+  const mostraValores = verValores && !v.valoresOcultos;
   return (
     <Modal variante="lateral" titulo={v.nome} subtitulo={`${v.contratante} · ${unidade}`} aoFechar={aoFechar} cabecalho={cabecalho} rodape={rodape}>
       <div className="agd">
@@ -129,9 +132,9 @@ export function DetalheAgenda({ alvo, aoFechar, aoEditar, aoAbrirEvento, aoAbrir
           <div><dt>Unidade</dt><dd>{unidade}</dd></div>
           <div><dt>Veículos previstos</dt><dd>{v.veiculosPrevistos}</dd></div>
           <div><dt>Equipe prevista</dt><dd>{v.equipePrevista}</dd></div>
-          {v.valorContratado != null && <div><dt>Valor contratado</dt><dd>{moeda(v.valorContratado)}</dd></div>}
-          {v.despesasPrevistas != null && <div><dt>Despesas previstas</dt><dd>{moeda(v.despesasPrevistas)}</dd></div>}
-          {v.valorContratado != null && v.despesasPrevistas != null && <div><dt>Resultado previsto</dt><dd>{moeda(v.valorContratado - v.despesasPrevistas)}</dd></div>}
+          {mostraValores && v.valorContratado != null && <div><dt>Valor contratado</dt><dd>{moeda(v.valorContratado)}</dd></div>}
+          {mostraValores && v.despesasPrevistas != null && <div><dt>Despesas previstas</dt><dd>{moeda(v.despesasPrevistas)}</dd></div>}
+          {mostraValores && v.valorContratado != null && v.despesasPrevistas != null && <div><dt>Resultado previsto</dt><dd>{moeda(v.valorContratado - v.despesasPrevistas)}</dd></div>}
         </dl>
         <p className="agd__titulo">Escalas deste evento</p>
         {escalasLigadas === null ? <p className="agd__vazio" role="status">Carregando…</p> : escalasLigadas.length ? (

@@ -19,7 +19,25 @@ public final class AgendaDto {
                          @NotNull @PositiveOrZero Integer equipePrevista, @NotBlank @Size(max = 100) String responsavel,
                          @PositiveOrZero @Digits(integer = 10, fraction = 2) BigDecimal valorContratado,
                          @PositiveOrZero @Digits(integer = 10, fraction = 2) BigDecimal despesasPrevistas,
-                         @NotNull SituacaoEvento situacao, @Size(max = 1000) String observacoes) {}
+                         @NotNull SituacaoEvento situacao, @Size(max = 1000) String observacoes,
+                         boolean valoresOcultos) {
+
+        /** Construtor sem o campo de saída valoresOcultos (valores visíveis). */
+        public Evento(Long id, Long unidadeId, String nome, String contratante, String local, LocalDateTime inicio,
+                      LocalDateTime fim, Integer veiculosPrevistos, Integer capacidade, Integer equipePrevista,
+                      String responsavel, BigDecimal valorContratado, BigDecimal despesasPrevistas,
+                      SituacaoEvento situacao, String observacoes) {
+            this(id, unidadeId, nome, contratante, local, inicio, fim, veiculosPrevistos, capacidade, equipePrevista,
+                    responsavel, valorContratado, despesasPrevistas, situacao, observacoes, false);
+        }
+
+        /** Quem não vê valores recebe o contrato e as despesas previstas como null (e valoresOcultos = true). */
+        public Evento para(com.parkflash.servico.PermissoesEfetivas permissoes) {
+            return new Evento(id, unidadeId, nome, contratante, local, inicio, fim, veiculosPrevistos, capacidade, equipePrevista,
+                    responsavel, permissoes.verValores() ? valorContratado : null,
+                    permissoes.verValores() ? despesasPrevistas : null, situacao, observacoes, !permissoes.verValores());
+        }
+    }
 
     public record EscalaPedido(@NotNull @Positive Long unidadeId, @Positive Long eventoId,
                               @NotNull LocalDateTime inicio, @NotNull LocalDateTime fim,

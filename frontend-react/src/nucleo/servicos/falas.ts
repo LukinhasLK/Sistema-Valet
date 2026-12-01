@@ -3,7 +3,7 @@ import { moeda } from '../../compartilhado/formatos';
 import { useUsuario } from '../estado/auth';
 import { useFichas } from '../estado/fichas';
 import { useUnidades } from '../estado/unidades';
-import type { Ficha, NivelAcesso } from '../modelos';
+import type { Ficha, NivelAcesso, PermissoesEfetivas } from '../modelos';
 import { useBuscarDadosDasFalas } from './falas-servidor';
 import { Fala, memoriaServico, MemoriaFalas, useFalaAtiva, diaSP } from './falas-estado';
 import { ItemPendencia, PendenciaServidor, proximaMeiaNoiteSP, registrarAceno, rotaDoRascunho, usePendenciasStore, useSilenciado } from './pendencias';
@@ -13,9 +13,10 @@ import {
 import { falaAniversario, falaEventoAmanha, falaNovidade, falaPico, primeiraFicha } from './falas-extras';
 import { novidadesNaoVistas, useNovidadesVistas } from './novidades-vistas';
 import type { Novidade } from '../onboarding/novidades';
-import { arred, ativas, diasEntre, plural, somarDias } from './falas-util';
+import { arred, ativas, ativasComValores, diasEntre, plural, somarDias } from './falas-util';
 import { formatarData } from './periodo';
-import { podeAcessar, rotaInicial } from './permissoes';
+import { rotaPermitida } from '../onboarding/ajuda-busca';
+import { permissoesDe, podeAcessar, rotaInicial } from './permissoes';
 import { lerRascunho, listarRascunhos, ResumoRascunho } from './rascunho-ficha';
 
 export type { Fala } from './falas-estado';
@@ -79,7 +80,7 @@ export interface DadosFalas {
 function falaResumoOntem(d: DadosFalas, hoje: string, validaAte: number): Fala | null {
   if (!d.pendenciasCarregadas) return null;
   const ontem = somarDias(hoje, -1);
-  const deOntem = ativas(d.fichas).filter((f) => f.data === ontem);
+  const deOntem = ativasComValores(d.fichas).filter((f) => f.data === ontem);
   if (!deOntem.length) return null;
   const carros = deOntem.reduce((s, f) => s + f.totalCarros, 0);
   const liquido = arred(deOntem.reduce((s, f) => s + f.totalLiquido, 0));
@@ -113,7 +114,7 @@ export interface SequenciaNegativa {
  */
 export function sequenciasNegativas(fichas: Ficha[], hoje: string): SequenciaNegativa[] {
   const porUnidade = new Map<number, Map<string, number>>();
-  for (const f of ativas(fichas)) {
+  for (const f of ativasComValores(fichas)) {
     const dias = porUnidade.get(f.unidadeId) ?? new Map<string, number>();
     dias.set(f.data, arred((dias.get(f.data) ?? 0) + f.totalLiquido));
     porUnidade.set(f.unidadeId, dias);
@@ -186,7 +187,7 @@ function falasRascunho(d: DadosFalas, hoje: string, validaAte: number): Fala[] {
  * Falas vivas de hoje para o usuário. Sócio não recebe nenhuma nesta etapa; o operador recebe só as de ficha
  * (11 aqui; 10 e 12 são inline nas telas) e nunca valores em dinheiro.
  */
-export function gerarFalas(dados: DadosFalas, nivel: NivelAcesso | null | undefined, hoje: Date = new Date()): Fala[] {
+export function gerarFalas(dados: DadosFalas, nivel: NivelAcesso | null | undefined, hoje: Date = new Date(), permissoes?: PermissoesEfetivas | null): Fala[] {
   if (nivel !== 'Proprietário' && nivel !== 'Gerente' && nivel !== 'Operador') return [];
   const dia = diaSP(hoje);
   const validaAte = proximaMeiaNoiteSP(hoje);
@@ -217,7 +218,9 @@ export function gerarFalas(dados: DadosFalas, nivel: NivelAcesso | null | undefi
   }, dia, validaAte));
   falas.push(...falasRascunho(dados, dia, validaAte));
   falas.sort((a, b) => a.prioridade - b.prioridade || a.numero - b.numero);
-  return limitarComemoracao(falas, dados.conquistasDitasEm ?? {}, dia);
+  // Ação que leva a uma tela que o perfil não abre (Dashboard, Pagamentos…) sai da fala; o texto continua.
+  const liberadas = falas.map((f) => (f.acao && !rotaPermitida(nivel, f.acao.rota, permissoesDe({ permissoes: permissoes ?? undefined })) ? { ...f, acao: undefined } : f));
+  return limitarComemoracao(liberadas, dados.conquistasDitasEm ?? {}, dia);
 }
 
 /**
@@ -246,10 +249,12 @@ export function itensDeAtencaoDasFalas(falas: Fala[]): ItemPendencia[] {
 export type CanalDeJanela = 'balao' | 'faixa';
 
 /** Em que tela a fala pode aparecer: o balão, na tela inicial do perfil (Painel; Fichas para o operador); a faixa, no Painel ou em Fichas. */
-export function rotaPermiteFala(pathname: string, nivel: NivelAcesso | null | undefined, canal: CanalDeJanela): boolean {
+export function rotaPermiteFala(pathname: string, nivel: NivelAcesso | null | undefined, canal: CanalDeJanela,
+  permissoes?: PermissoesEfetivas | null): boolean {
   const limpo = pathname.replace(/\/+$/, '');
   if (canal === 'faixa') return limpo === '/app/dashboard' || limpo === '/app/fichas';
-  return limpo === rotaInicial(nivel);
+  // Gerente sem Dashboard começa em Fichas: o balão vai junto.
+  return limpo === rotaInicial(nivel, permissoes);
 }
 
 interface EntradaBalao {
@@ -382,8 +387,9 @@ export function useMotorDeFalas({ canal, pathname, bloqueado, painelAberto = fal
   const silenciado = useSilenciado();
   const vistas = useNovidadesVistas((s) => (usuarioId !== null ? s.mapa[usuarioId] : undefined));
   const [versao, setVersao] = useState(0);
-  const rotaOk = rotaPermiteFala(pathname, nivel, canal);
-  const servidorDados = useBuscarDadosDasFalas(usuarioId, nivel, rotaOk || painelAberto);
+  const permissoes = permissoesDe(usuario);
+  const rotaOk = rotaPermiteFala(pathname, nivel, canal, permissoes);
+  const servidorDados = useBuscarDadosDasFalas(usuarioId, nivel, rotaOk || painelAberto, permissoes.pagarManobristas);
   const [abaOculta, setAbaOculta] = useState(() => typeof document !== 'undefined' && document.hidden);
 
   // Rascunho mora no aparelho; relógio: reavalia o intervalo de 15 min e a virada do dia.
@@ -412,11 +418,11 @@ export function useMotorDeFalas({ canal, pathname, bloqueado, painelAberto = fal
         usuarioId, servidor: servidorDados, conquistasDitasEm: memoriaServico.ler(usuarioId).ditasEm ?? {},
         novidadesNaoVistas: novidadesNaoVistas(nivel, vistas),
       },
-      nivel,
+      nivel, new Date(), permissoes,
     );
     // `carregadoEm`, `pathname` e `versao` são gatilhos de releitura (resposta nova, troca de tela, relógio).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [usuarioId, nivel, fichas, unidades, servidor, servidorDados, carregadoEm, pathname, versao, vistas]);
+  }, [usuarioId, nivel, fichas, unidades, servidor, servidorDados, carregadoEm, pathname, versao, vistas, permissoes]);
 
   const itensAtencao = useMemo(() => itensDeAtencaoDasFalas(falas), [falas]);
 

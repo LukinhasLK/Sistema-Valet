@@ -47,6 +47,14 @@ export function aoAlterarDados(ouvinte: (caminho: string) => void): () => void {
   return () => { ouvintesMutacao.delete(ouvinte); };
 }
 
+/** Avisados quando o servidor recusa uma chamada com 403 (a permissão do usuário pode ter mudado). */
+const ouvintesNegado = new Set<(caminho: string) => void>();
+
+export function aoSerNegado(ouvinte: (caminho: string) => void): () => void {
+  ouvintesNegado.add(ouvinte);
+  return () => { ouvintesNegado.delete(ouvinte); };
+}
+
 export type Parametros = Record<string, string | number | boolean | null | undefined>;
 
 interface Opcoes {
@@ -118,6 +126,7 @@ async function requisitar(metodo: string, caminho: string, opcoes: Opcoes = {}):
     }
     // Sessão inválida: encerra e volta ao login (exceto na própria tentativa de login).
     if (resposta.status === 401 && !caminho.endsWith('/auth/login')) aoPerderSessao(token);
+    if (resposta.status === 403) ouvintesNegado.forEach((ouvinte) => { try { ouvinte(caminho); } catch { /* ouvinte não derruba a chamada */ } });
     throw new ErroHttp(resposta.status, dados);
   }
   if (metodo !== 'GET') ouvintesMutacao.forEach((ouvinte) => { try { ouvinte(caminho); } catch { /* ouvinte não derruba a chamada */ } });

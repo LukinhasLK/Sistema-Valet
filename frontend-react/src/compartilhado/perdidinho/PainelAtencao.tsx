@@ -4,6 +4,7 @@ import { motion, useDragControls, useReducedMotion } from 'motion/react';
 import { Icone } from '../Icone';
 import { TRANSICAO } from '../movimento';
 import { usePrenderFoco } from '../usePrenderFoco';
+import { usePermissoes } from '../../nucleo/estado/auth';
 import type { NivelAcesso } from '../../nucleo/modelos';
 import { buscarAjuda, palavrasDaBusca, rotaPermitida } from '../../nucleo/onboarding/ajuda-busca';
 import type { Novidade } from '../../nucleo/onboarding/novidades';
@@ -68,7 +69,8 @@ function ComoFaco({ idBase, nivel, consultaInicial, campo, aoNavegar }: {
   const [consulta, setConsulta] = useState(consultaInicial);
   useEffect(() => { if (consultaInicial) setConsulta(consultaInicial); }, [consultaInicial]);
   const adiada = useDeferredValue(consulta);
-  const resultados = useMemo(() => buscarAjuda(adiada, nivel), [adiada, nivel]);
+  const permissoes = usePermissoes();
+  const resultados = useMemo(() => buscarAjuda(adiada, nivel, undefined, undefined, permissoes), [adiada, nivel, permissoes]);
   const buscando = palavrasDaBusca(adiada).length > 0;
   const semResposta = buscando && !resultados.length;
   const aviso = !buscando ? '' : resultados.length ? `${resultados.length} ${resultados.length === 1 ? 'resposta' : 'respostas'}` : textoSemResposta(adiada);
@@ -92,7 +94,7 @@ function ComoFaco({ idBase, nivel, consultaInicial, campo, aoNavegar }: {
             <li key={r.id} className="painel__resposta">
               <strong className="painel__resposta-pergunta">{r.pergunta}</strong>
               <p className="painel__resposta-texto">{r.resposta}</p>
-              {r.rota && r.rotulo && rotaPermitida(nivel, r.rota) && (
+              {r.rota && r.rotulo && rotaPermitida(nivel, r.rota, permissoes) && (
                 <Link className="pf-btn pf-btn--ghost pf-btn--sm painel__resposta-atalho" to={r.rota} onClick={aoNavegar}>{r.rotulo}</Link>
               )}
             </li>

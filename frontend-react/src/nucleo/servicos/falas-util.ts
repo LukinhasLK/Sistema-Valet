@@ -1,4 +1,4 @@
-import type { Ficha } from '../modelos';
+import { valoresOcultos, type Ficha } from '../modelos';
 
 /** Utilitários puros das falas do Perdidinho (datas ISO sem fuso, plural, fichas ativas). */
 
@@ -6,6 +6,8 @@ export const plural = (n: number, um: string, varios: string) => (n === 1 ? um :
 export const arred = (n: number) => Math.round(n * 100) / 100;
 /** CANCELADA nunca entra nas contas das falas. */
 export const ativas = (fichas: Ficha[]) => fichas.filter((f) => f.situacao !== 'CANCELADA');
+/** Fichas ativas com dinheiro à vista: falas de valores nunca usam as que o perfil não pode ver (chegam null). */
+export const ativasComValores = (fichas: Ficha[]) => ativas(fichas).filter((f) => !valoresOcultos(f));
 
 export function somarDias(dataIso: string, dias: number): string {
   const [a, m, d] = dataIso.split('-').map(Number);

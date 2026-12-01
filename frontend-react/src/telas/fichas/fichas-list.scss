@@ -6,6 +6,16 @@ pf-fichas-list {
   .lista { margin-top: 16px; }
   .tabela { overflow: hidden; }
 
+  .recado-dias {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 12px;
+    font-size: 13px;
+    color: var(--pf-text-muted);
+    pf-icon { color: var(--pf-blue); }
+  }
+
   .nota-manobrista {
     display: flex;
     align-items: center;

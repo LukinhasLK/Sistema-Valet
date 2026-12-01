@@ -32,7 +32,10 @@ public class PendenciaService {
     private final RateioService rateios;
     private final Clock relogio = Clock.systemUTC();
 
-    public PendenciaService(JdbcClient jdbc, RateioService rateios) {
+    private final PermissoesPerfilService permissoes;
+
+    public PendenciaService(JdbcClient jdbc, RateioService rateios, PermissoesPerfilService permissoes) {
+        this.permissoes = permissoes;
         this.jdbc = jdbc;
         this.rateios = rateios;
     }
@@ -44,10 +47,16 @@ public class PendenciaService {
         NivelAcesso nivel = ator.nivel();
         if (nivel == NivelAcesso.PROPRIETARIO || nivel == NivelAcesso.GERENTE) {
             var acesso = AcessoUnidades.de(ator);
-            adicionar(itens, "prontas", Nivel.ATENCAO, prontas(acesso), "/app/fichas?situacao=PRONTA&mes=0");
-            prontasAtrasadas(itens, acesso, hoje);
-            adicionar(itens, "diariasAConferir", Nivel.ATENCAO, diariasAConferir(acesso, hoje), "/app/pagamentos-manobristas");
-            adicionar(itens, "manobristasAPagar", Nivel.ATENCAO, manobristasAPagar(acesso), "/app/pagamentos-manobristas");
+            var perm = permissoes.efetivas(ator);
+            // Só o que o perfil pode resolver: conferir fichas (editar) e pagar manobristas; fichas dentro do limite de dias.
+            if (perm.editarFichas()) {
+                adicionar(itens, "prontas", Nivel.ATENCAO, prontas(acesso, perm, hoje), "/app/fichas?situacao=PRONTA&mes=0");
+                prontasAtrasadas(itens, acesso, perm, hoje);
+            }
+            if (perm.pagarManobristas()) {
+                adicionar(itens, "diariasAConferir", Nivel.ATENCAO, diariasAConferir(acesso, hoje), "/app/pagamentos-manobristas");
+                adicionar(itens, "manobristasAPagar", Nivel.ATENCAO, manobristasAPagar(acesso), "/app/pagamentos-manobristas");
+            }
             eventoAmanhaSemEscala(itens, acesso, hoje);
             adicionar(itens, "eventosHojeAmanha", Nivel.INFO, eventosHojeAmanha(acesso, hoje), "/app/eventos");
             if (nivel == NivelAcesso.PROPRIETARIO) {
@@ -77,23 +86,33 @@ public class PendenciaService {
         return jdbc.sql(sql).params(params).query(Long.class).single();
     }
 
-    private long prontas(AcessoUnidades acesso) {
+    /** Limite de dias do perfil (a noite de "mínima - 1" também entra, como nas fichas). */
+    private static String limite(PermissoesEfetivas perm, LocalDate hoje, Map<String, Object> params) {
+        var minima = perm.dataMinima(hoje);
+        if (minima == null) return "";
+        params.put("limiteMin", minima);
+        params.put("limiteNoite", minima.minusDays(1));
+        return " AND (f.data >= :limiteMin OR (f.turno = 'NOITE' AND f.data = :limiteNoite))";
+    }
+
+    private long prontas(AcessoUnidades acesso, PermissoesEfetivas perm, LocalDate hoje) {
         var p = new HashMap<String, Object>();
-        return contar("SELECT COUNT(*) FROM ficha f WHERE f.situacao = 'PRONTA'" + escopo(acesso, "f.unidade_id", p), p);
+        return contar("SELECT COUNT(*) FROM ficha f WHERE f.situacao = 'PRONTA'" + escopo(acesso, "f.unidade_id", p)
+                + limite(perm, hoje, p), p);
     }
 
     /**
      * Fichas PRONTA esperando há mais de 24 h: desde o último "ENVIAR" do histórico; sem histórico, vale o fim do dia da
      * ficha (só conta se ela for anterior a ontem). Traz a data, a unidade e o id da que espera há mais tempo.
      */
-    private void prontasAtrasadas(List<PendenciaDto> itens, AcessoUnidades acesso, LocalDate hoje) {
+    private void prontasAtrasadas(List<PendenciaDto> itens, AcessoUnidades acesso, PermissoesEfetivas perm, LocalDate hoje) {
         var p = new HashMap<String, Object>();
         var fichas = jdbc.sql("""
                 SELECT f.id, f.data, u.nome AS unidade,
                   (SELECT MAX(h.registrado_em) FROM ficha_historico h WHERE h.ficha_id = f.id AND h.acao = 'ENVIAR') AS enviada_em
                 FROM ficha f JOIN unidade u ON u.id = f.unidade_id
                 WHERE f.situacao = 'PRONTA'
-                """ + escopo(acesso, "f.unidade_id", p))
+                """ + escopo(acesso, "f.unidade_id", p) + limite(perm, hoje, p))
                 .params(p)
                 .query((rs, i) -> {
                     var ts = rs.getObject("enviada_em", java.time.OffsetDateTime.class);

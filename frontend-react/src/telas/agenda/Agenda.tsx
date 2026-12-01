@@ -4,6 +4,7 @@ import { CalendarioAgenda } from './CalendarioAgenda';
 import { AgendaGoogleBotao } from '../../compartilhado/AgendaGoogle';
 import { CabecalhoPagina } from '../../compartilhado/CabecalhoPagina';
 import { dataHora, moeda } from '../../compartilhado/formatos';
+import { usePermissoes } from '../../nucleo/estado/auth';
 import { Calendario } from '../../compartilhado/Calendario';
 import { dataHoraValida, somarHoras } from '../../compartilhado/dataHoraUtil';
 import { Dica } from '../../compartilhado/Dica';
@@ -69,6 +70,7 @@ function usarFaltas(faltas: Faltas, mostrar: boolean, prefixo: string) {
 
 /** Eventos e escalas usam a mesma tela; `tipo` vem da rota. */
 export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escalas' }) {
+  const verValores = usePermissoes().verValores;
   const unidades = useUnidades((s) => s.unidades);
   const manobristas = useManobristas((s) => s.manobristas);
   const [parametros, setParametros] = useSearchParams();
@@ -379,11 +381,11 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
                     <div><h2>{e.nome}</h2><p>{e.contratante} · {e.local}</p></div>
                     <p>{e.unidadeId === null ? '—' : nomeUnidade(unidades, e.unidadeId)} · {quando(e.inicio)} a {quando(e.fim)}</p>
                     <p>{e.veiculosPrevistos} veículos previstos · {e.equipePrevista} profissionais</p>
-                    {e.valorContratado != null && <p>Valor contratado: {moeda(e.valorContratado)}</p>}
-                    {e.despesasPrevistas != null && <p>Despesas previstas: {moeda(e.despesasPrevistas)}</p>}
-                    {e.valorContratado != null && e.despesasPrevistas != null && <p>Resultado previsto: {moeda(e.valorContratado - e.despesasPrevistas)}</p>}
+                    {verValores && !e.valoresOcultos && e.valorContratado != null && <p>Valor contratado: {moeda(e.valorContratado)}</p>}
+                    {verValores && !e.valoresOcultos && e.despesasPrevistas != null && <p>Despesas previstas: {moeda(e.despesasPrevistas)}</p>}
+                    {verValores && !e.valoresOcultos && e.valorContratado != null && e.despesasPrevistas != null && <p>Resultado previsto: {moeda(e.valorContratado - e.despesasPrevistas)}</p>}
                     <footer>
-                      {e.id && <FinanceiroEvento id={e.id} nome={e.nome} />}
+                      {verValores && e.id && <FinanceiroEvento id={e.id} nome={e.nome} />}
                       <button type="button" className="pf-btn pf-btn--ghost" onClick={() => abrirDoItem(e)}>Ver detalhes</button>
                     </footer>
                   </article>
@@ -477,14 +479,18 @@ export default function Agenda({ tipo = 'eventos' }: { tipo?: 'eventos' | 'escal
                 <input {...campoEv.marcar('equipe')} name="equipe" type="number" inputMode="numeric" min={0} step={1} required value={ev.equipePrevista ?? ''}
                   onChange={(e) => alterarEvento({ equipePrevista: numeroOuNulo(e.target.value) as number })} />
               </Campo>
-              <CampoDinheiro id="ev-valor" name="valor" rotulo="Valor contratado (opcional)" erro={campoEv.erro('valor')}
-                valor={ev.valorContratado == null ? '' : String(ev.valorContratado)}
-                aoMudar={(t) => alterarEvento({ valorContratado: t === '' ? null : Number(t) })} />
-              <CampoDinheiro id="ev-despesas" name="despesas" rotulo="Despesas previstas (opcional)" erro={campoEv.erro('despesas')}
-                valor={ev.despesasPrevistas == null ? '' : String(ev.despesasPrevistas)}
-                aoMudar={(t) => alterarEvento({ despesasPrevistas: t === '' ? null : Number(t) })} />
+              {verValores && (
+                <>
+                  <CampoDinheiro id="ev-valor" name="valor" rotulo="Valor contratado (opcional)" erro={campoEv.erro('valor')}
+                    valor={ev.valorContratado == null ? '' : String(ev.valorContratado)}
+                    aoMudar={(t) => alterarEvento({ valorContratado: t === '' ? null : Number(t) })} />
+                  <CampoDinheiro id="ev-despesas" name="despesas" rotulo="Despesas previstas (opcional)" erro={campoEv.erro('despesas')}
+                    valor={ev.despesasPrevistas == null ? '' : String(ev.despesasPrevistas)}
+                    aoMudar={(t) => alterarEvento({ despesasPrevistas: t === '' ? null : Number(t) })} />
+                </>
+              )}
             </div>
-            <p className="secundario">Use o horário de São Paulo. Valores informados aqui servem ao planejamento do evento.</p>
+            <p className="secundario">Use o horário de São Paulo.{verValores && ' Valores informados aqui servem ao planejamento do evento.'}</p>
             <Campo id="ev-observacoes" rotulo="Observações (opcional)">
               <textarea className="pf-input" id="ev-observacoes" name="observacoes" rows={3} maxLength={1000} value={ev.observacoes} onChange={(e) => alterarEvento({ observacoes: e.target.value })} />
             </Campo>

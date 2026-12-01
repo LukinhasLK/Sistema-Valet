@@ -5,7 +5,8 @@ import { Dica } from '../compartilhado/Dica';
 import { Icone } from '../compartilhado/Icone';
 import { Logo } from '../compartilhado/Logo';
 import { TRANSICAO } from '../compartilhado/movimento';
-import { authServico, inicialDe, useNivel, useUsuario } from '../nucleo/estado/auth';
+import { authServico, inicialDe, useNivel, usePermissoes, useUsuario } from '../nucleo/estado/auth';
+import { rotaInicial } from '../nucleo/servicos/permissoes';
 import { interfaceServico, teclaComando, useMenuRecolhido } from '../nucleo/estado/interface';
 import { corDoAvatar, gruposPermitidos } from './itens-menu';
 import './sidebar.scss';
@@ -15,10 +16,11 @@ const ROTA_NOTIFICACOES = '/app/notificacoes';
 export function Sidebar() {
   const usuario = useUsuario();
   const nivel = useNivel();
+  const permissoes = usePermissoes();
   const navegar = useNavigate();
   const recolhido = useMenuRecolhido();
   // As notificações moram dentro do Perdidinho (seção Avisos); a tela completa continua neste menu e na paleta.
-  const grupos = gruposPermitidos(nivel)
+  const grupos = gruposPermitidos(nivel, permissoes)
     .map((g) => ({ ...g, itens: g.itens.filter((i) => i.rota !== ROTA_NOTIFICACOES) }))
     .filter((g) => g.itens.length > 0);
 
@@ -43,7 +45,7 @@ export function Sidebar() {
     <pf-sidebar data-recolhido={recolhido ? '' : undefined}>
       <aside className="sidebar" aria-label="Menu lateral">
         <div className="sidebar__brand">
-          <NavLink to="/app/dashboard" className="sidebar__logo">
+          <NavLink to={rotaInicial(nivel, permissoes)} className="sidebar__logo">
             {recolhido ? <img src="/favicon.svg" alt="Park Flash" width={28} height={28} /> : <Logo tamanho={18} />}
           </NavLink>
           <Dica texto={recolhido ? 'Expandir menu' : 'Recolher menu'} atalho="[" lado="right">

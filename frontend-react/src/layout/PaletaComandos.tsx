@@ -7,8 +7,9 @@ import { Icone } from '../compartilhado/Icone';
 import { TRANSICAO } from '../compartilhado/movimento';
 import { rotuloSituacao } from '../compartilhado/Situacao';
 import { usePrenderFoco } from '../compartilhado/usePrenderFoco';
-import { authServico, useNivel, useUsuario } from '../nucleo/estado/auth';
+import { authServico, useNivel, usePermissoes, useUsuario } from '../nucleo/estado/auth';
 import { useFichas } from '../nucleo/estado/fichas';
+import { valoresOcultos } from '../nucleo/modelos';
 import { interfaceServico, teclaComando, useInterface, useMenuRecolhido } from '../nucleo/estado/interface';
 import { buscarAjuda, MAX_RESPOSTAS } from '../nucleo/onboarding/ajuda-busca';
 import { onboardingServico } from '../nucleo/onboarding/estado';
@@ -57,6 +58,7 @@ function Paleta({ aoFechar }: { aoFechar: () => void }) {
   const navegar = useNavigate();
   const { pathname } = useLocation();
   const nivel = useNivel();
+  const permissoes = usePermissoes();
   const usuario = useUsuario();
   const fichas = useFichas((s) => s.fichas);
   const unidades = useUnidades((s) => s.unidades);
@@ -72,7 +74,7 @@ function Paleta({ aoFechar }: { aoFechar: () => void }) {
   const ir = (rota: string) => () => navegar(rota);
 
   const comandos = useMemo<Comando[]>(() => {
-    const navegacao = gruposPermitidos(nivel).flatMap((g) => g.itens.map((item) => ({
+    const navegacao = gruposPermitidos(nivel, permissoes).flatMap((g) => g.itens.map((item) => ({
       id: `ir:${item.rota}`,
       grupo: 'Ir para',
       rotulo: item.label,
@@ -85,10 +87,10 @@ function Paleta({ aoFechar }: { aoFechar: () => void }) {
     if (podeAcessar(nivel, 'fichas/nova')) {
       acoes.push({ id: 'nova-ficha', grupo: 'Ações', rotulo: 'Nova ficha', detalhe: 'Lançar o caixa de um turno', icone: 'plus', termos: 'nova ficha lançar caixa fechamento turno criar', executar: ir('/app/fichas/nova') });
     }
-    if (podeAcessar(nivel, 'fichas/:id/editar')) {
+    if (podeAcessar(nivel, 'fichas/:id/editar', permissoes)) {
       acoes.push({ id: 'conferir', grupo: 'Ações', rotulo: 'Fichas prontas para conferência', detalhe: 'Fichas enviadas aguardando a gestão', icone: 'fichas', termos: 'conferir conferência prontas pendentes fechar', executar: ir('/app/fichas?situacao=PRONTA&mes=0') });
     }
-    if (podeAcessar(nivel, 'pagamentos-manobristas')) {
+    if (podeAcessar(nivel, 'pagamentos-manobristas', permissoes)) {
       acoes.push({ id: 'pagar', grupo: 'Ações', rotulo: 'Pagamentos pendentes', detalhe: 'Diárias a pagar por Pix', icone: 'pagamentos', termos: 'pagar diárias pix pendentes manobristas', executar: ir('/app/pagamentos-manobristas') });
     }
     acoes.push(
@@ -99,7 +101,7 @@ function Paleta({ aoFechar }: { aoFechar: () => void }) {
     );
     return [...navegacao, ...acoes];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nivel, recolhido, usuario?.id]);
+  }, [nivel, permissoes, recolhido, usuario?.id]);
 
   const resultados = useMemo(() => {
     const filtrados = consulta.trim() ? comandos.filter((c) => combina(consulta, `${c.rotulo} ${c.termos}`)) : comandos;
@@ -113,14 +115,14 @@ function Paleta({ aoFechar }: { aoFechar: () => void }) {
           id: `ficha:${f.id}`,
           grupo: 'Fichas',
           rotulo: `Ficha de ${dataBr(f.data)} · ${nomeUnidade(unidades, f.unidadeId)}`,
-          detalhe: `${rotuloSituacao(f.situacao)} · ${moeda(f.totalLiquido)}`,
+          detalhe: valoresOcultos(f) ? rotuloSituacao(f.situacao) : `${rotuloSituacao(f.situacao)} · ${moeda(f.totalLiquido)}`,
           icone: 'fichas',
           termos: '',
           executar: ir(`/app/fichas?detalhe=${f.id}&mes=0`),
         }))
       : [];
     // Ajuda: as respostas que casam com a busca; escolher uma abre a gaveta do Perdidinho já com a resposta à vista.
-    const ajuda: Comando[] = buscarAjuda(consulta, nivel, Math.min(3, MAX_RESPOSTAS)).map((r) => ({
+    const ajuda: Comando[] = buscarAjuda(consulta, nivel, Math.min(3, MAX_RESPOSTAS), undefined, permissoes).map((r) => ({
       id: `ajuda:${r.id}`,
       grupo: 'Ajuda',
       rotulo: r.pergunta,
@@ -131,7 +133,7 @@ function Paleta({ aoFechar }: { aoFechar: () => void }) {
     }));
     return [...filtrados, ...fichasAchadas, ...ajuda];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [consulta, comandos, fichas, unidades, nivel]);
+  }, [consulta, comandos, fichas, unidades, nivel, permissoes]);
 
   useEffect(() => setAtivo(0), [consulta]);
   useEffect(() => {

@@ -1,7 +1,7 @@
 import { moeda } from '../../compartilhado/formatos';
 import type { Ficha, NivelAcesso } from '../modelos';
 import type { Fala } from './falas-estado';
-import { arred, ativas, diasEntre, diasNoMes, diaSemanaIdx, mesAnteriorDe, plural, somarDias } from './falas-util';
+import { arred, ativas, ativasComValores, diasEntre, diasNoMes, diaSemanaIdx, mesAnteriorDe, plural, somarDias } from './falas-util';
 import { DIAS_SEMANA, MESES } from './periodo';
 
 /**
@@ -49,7 +49,7 @@ export function falaComparacaoMes(fichas: Ficha[], hoje: string, validaAte: numb
   const mes = Number(hoje.slice(5, 7));
   const ant = mesAnteriorDe(hoje);
   if (diasNoMes(ant.ano, ant.mes) < ate) return null;
-  const validas = ativas(fichas);
+  const validas = ativasComValores(fichas);
   const atual = liquidoAte(validas, ano, mes, ate);
   const anterior = liquidoAte(validas, ant.ano, ant.mes, ate);
   if (!atual.fichas || !anterior.fichas || anterior.liquido <= 0) return null;

@@ -1,4 +1,5 @@
 import { FormEvent, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { CabecalhoPagina } from '../../compartilhado/CabecalhoPagina';
 import { Confirmar } from '../../compartilhado/Confirmar';
 import { HistoricoAdministrativo } from '../../compartilhado/HistoricoAdministrativo';
@@ -161,6 +162,7 @@ export default function Usuarios() {
     <pf-usuarios>
       <div className="pf-page">
         <CabecalhoPagina titulo="Usuários" subtitulo="Gerencie os usuários do sistema">
+          <Link className="pf-btn pf-btn--ghost" to="/app/permissoes">Permissões por perfil</Link>
           <button type="button" className="pf-btn pf-btn--primary" onClick={() => abrir()}>
             <Icone nome="plus" tamanho={17} />
             Novo usuário

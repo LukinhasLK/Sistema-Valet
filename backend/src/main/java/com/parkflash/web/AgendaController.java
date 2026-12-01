@@ -21,7 +21,11 @@ public class AgendaController {
 
     private final EventoFinanceiroService financeiro;
 
-    public AgendaController(AgendaService agenda, EventoFinanceiroService financeiro) {
+    private final com.parkflash.servico.PermissoesPerfilService permissoes;
+
+    public AgendaController(AgendaService agenda, EventoFinanceiroService financeiro,
+                            com.parkflash.servico.PermissoesPerfilService permissoes) {
+        this.permissoes = permissoes;
         this.agenda = agenda;
         this.financeiro = financeiro;
     }
@@ -30,12 +34,12 @@ public class AgendaController {
     public List<Evento> eventos(@RequestParam(required = false) Long unidadeId, @RequestParam(required = false) LocalDate de,
                                 @RequestParam(required = false) LocalDate ate, @RequestParam(defaultValue = "0") @Min(0) int pagina,
                                 @AuthenticationPrincipal UsuarioLogado ator) {
-        return agenda.eventos(AcessoUnidades.de(ator), unidadeId, de, ate, pagina);
+        return agenda.eventos(AcessoUnidades.de(ator), permissoes.efetivas(ator), unidadeId, de, ate, pagina);
     }
 
     @GetMapping("/eventos/{id}")
     public Evento evento(@PathVariable long id, @AuthenticationPrincipal UsuarioLogado ator) {
-        return agenda.evento(id, AcessoUnidades.de(ator));
+        return agenda.evento(id, AcessoUnidades.de(ator), permissoes.efetivas(ator));
     }
 
     @GetMapping("/eventos/{id}/financeiro")
@@ -67,12 +71,12 @@ public class AgendaController {
     @PostMapping("/eventos")
     @ResponseStatus(HttpStatus.CREATED)
     public Evento criarEvento(@Valid @RequestBody Evento pedido, @AuthenticationPrincipal UsuarioLogado ator) {
-        return agenda.salvarEvento(null, pedido, AcessoUnidades.de(ator));
+        return agenda.salvarEvento(null, pedido, AcessoUnidades.de(ator), permissoes.efetivas(ator));
     }
 
     @PutMapping("/eventos/{id}")
     public Evento atualizarEvento(@PathVariable long id, @Valid @RequestBody Evento pedido, @AuthenticationPrincipal UsuarioLogado ator) {
-        return agenda.salvarEvento(id, pedido, AcessoUnidades.de(ator));
+        return agenda.salvarEvento(id, pedido, AcessoUnidades.de(ator), permissoes.efetivas(ator));
     }
 
     @GetMapping("/escalas")

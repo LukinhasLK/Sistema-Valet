@@ -4,18 +4,19 @@ import { AnimatePresence, motion, useDragControls } from 'motion/react';
 import { Icone } from '../compartilhado/Icone';
 import { TRANSICAO } from '../compartilhado/movimento';
 import { usePrenderFoco } from '../compartilhado/usePrenderFoco';
-import { authServico, useNivel } from '../nucleo/estado/auth';
+import { authServico, useNivel, usePermissoes } from '../nucleo/estado/auth';
 import { BOTTOM_NAV_ITEMS, gruposPermitidos, itensPermitidos, PERFIL_ITEM } from './itens-menu';
 import './bottom-nav.scss';
 
 function PainelMais({ aoFechar, aoSair }: { aoFechar: () => void; aoSair: () => void }) {
   const painel = useRef<HTMLDivElement>(null);
   const nivel = useNivel();
+  const permissoes = usePermissoes();
   const arrastar = useDragControls();
   usePrenderFoco(painel);
-  const fixos = new Set(itensPermitidos(BOTTOM_NAV_ITEMS, nivel).map((i) => i.rota));
+  const fixos = new Set(itensPermitidos(BOTTOM_NAV_ITEMS, nivel, permissoes).map((i) => i.rota));
   // Mesmos grupos do menu do desktop; os atalhos já presentes na barra não se repetem.
-  const grupos = gruposPermitidos(nivel)
+  const grupos = gruposPermitidos(nivel, permissoes)
     .map((g) => ({ ...g, itens: g.itens.filter((i) => !fixos.has(i.rota) && i.rota !== '/app/notificacoes') }))
     .filter((g) => g.itens.length);
   return (
@@ -59,9 +60,10 @@ function PainelMais({ aoFechar, aoSair }: { aoFechar: () => void; aoSair: () => 
 
 export function BarraInferior() {
   const nivel = useNivel();
+  const permissoes = usePermissoes();
   const navegar = useNavigate();
   const [maisAberto, setMaisAberto] = useState(false);
-  const itens = itensPermitidos(BOTTOM_NAV_ITEMS, nivel);
+  const itens = itensPermitidos(BOTTOM_NAV_ITEMS, nivel, permissoes);
 
   useEffect(() => {
     const aoTeclar = (e: KeyboardEvent) => { if (e.key === 'Escape') setMaisAberto(false); };
