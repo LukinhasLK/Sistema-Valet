@@ -154,6 +154,65 @@ class CorrecaoDataFichaIntegracaoTest {
     }
 
     @Test
+    void recusaNovaDataDepoisDePagamentoFeitoEmOutroDia() throws Exception {
+        String dono = login("lucasrodrigues.10@icloud.com");
+        corte(errada.minusYears(1));
+        long pessoa = manobrista(dono);
+        // trabalhou em "certa" (3 dias atrás) e recebeu num outro dia, 2 dias atrás
+        long ficha = fichaPaga(dono, unidade(dono), pessoa, certa);
+        LocalDate pagoEm = certa.plusDays(1);
+        jdbc.sql("UPDATE pagamento_manobrista SET data_pagamento = :d WHERE manobrista_id = :m")
+                .param("d", pagoEm).param("m", pessoa).update();
+
+        // mover a ficha para depois do pagamento deixaria o pagamento antes do dia trabalhado
+        mvc.perform(com(post("/api/fichas/" + ficha + "/correcao-data"), dono).content(corpo(errada, "Lançada com a data errada")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.mensagem").value(org.hamcrest.Matchers.allOf(
+                        org.hamcrest.Matchers.containsString("paga em " + br(pagoEm)),
+                        org.hamcrest.Matchers.containsString("até " + br(pagoEm)),
+                        org.hamcrest.Matchers.containsString("estorne o pagamento"))));
+        assertThat(jdbc.sql("SELECT data FROM ficha WHERE id = :f").param("f", ficha).query(LocalDate.class).single()).isEqualTo(certa);
+        assertThat(jdbc.sql("SELECT data_trabalho FROM diaria_a_pagar WHERE ficha_id = :f").param("f", ficha)
+                .query(LocalDate.class).single()).isEqualTo(certa);
+        assertThat(dataPagamento(pessoa)).isEqualTo(pagoEm);
+
+        // até o dia do pagamento pode
+        mvc.perform(com(post("/api/fichas/" + ficha + "/correcao-data"), dono).content(corpo(pagoEm, "Lançada com a data errada")))
+                .andExpect(status().isOk());
+        assertThat(dataPagamento(pessoa)).isEqualTo(pagoEm);
+    }
+
+    @Test
+    void pagamentoEstornadoNaoBloqueiaNovaData() throws Exception {
+        String dono = login("lucasrodrigues.10@icloud.com");
+        corte(errada.minusYears(1));
+        long pessoa = manobrista(dono);
+        long ficha = fichaPaga(dono, unidade(dono), pessoa, certa);
+        jdbc.sql("UPDATE pagamento_manobrista SET data_pagamento = :d, estornado_em = CURRENT_TIMESTAMP, estornado_por = 1, estornador = 'T', motivo_estorno = 'teste' WHERE manobrista_id = :m")
+                .param("d", certa.plusDays(1)).param("m", pessoa).update();
+        mvc.perform(com(post("/api/fichas/" + ficha + "/correcao-data"), dono).content(corpo(errada, "Lançada com a data errada")))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void pagamentoNaFichaQueJuntaOutraFichaBloqueiaDataPosterior() throws Exception {
+        String dono = login("lucasrodrigues.10@icloud.com");
+        corte(errada.minusYears(1));
+        long unidade = unidade(dono);
+        long pessoa = manobrista(dono);
+        long f1 = fichaPaga(dono, unidade, pessoa, certa);
+        long f2 = fichaPaga(dono, unidade, pessoa, certa.minusDays(10));
+        long pag1 = jdbc.sql("SELECT pagamento_ativo_id FROM diaria_a_pagar WHERE ficha_id = :f").param("f", f1)
+                .query(Long.class).single();
+        long diaria2 = jdbc.sql("SELECT id FROM diaria_a_pagar WHERE ficha_id = :f").param("f", f2).query(Long.class).single();
+        jdbc.sql("INSERT INTO pagamento_manobrista_item (pagamento_id, diaria_id, revisao, unidade_nome) VALUES (:p, :d, 0, 'X')")
+                .param("p", pag1).param("d", diaria2).update();
+        // o pagamento junta duas fichas, então não acompanha a correção e ficaria antes do novo dia
+        mvc.perform(com(post("/api/fichas/" + f1 + "/correcao-data"), dono).content(corpo(errada, "Lançada com a data errada")))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void pagamentoQueJuntaDiariasDeDuasFichasNaoMuda() throws Exception {
         String dono = login("lucasrodrigues.10@icloud.com");
         corte(errada.minusYears(1));

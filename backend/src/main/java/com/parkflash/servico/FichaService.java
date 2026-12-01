@@ -204,6 +204,7 @@ public class FichaService {
                 """).param("data", novaData).param("unidade", ficha.getUnidadeId())
                 .param("turno", novoTurno.name()).param("id", id).query(Boolean.class).single();
         if (ocupado) throw duplicada();
+        exigirPagamentosNaoAntesDoTrabalho(id, dataAntiga, novaData);
 
         jdbc.sql("SELECT id FROM diaria_a_pagar WHERE ficha_id = :id ORDER BY id FOR UPDATE")
                 .param("id", id).query(Long.class).list();
@@ -250,6 +251,29 @@ public class FichaService {
         }
         throw new RegraInvalidaException("Esta ficha é anterior ao início do controle de diárias e tem manobristas sem diária reconhecida; "
                 + "mover para depois de " + br(corte) + " criaria pendências de pagamento. Mantenha a data antes do início do controle.");
+    }
+
+    /**
+     * Pagamento não fica antes do dia trabalhado (a mesma regra de quem paga em Pagamentos de manobristas).
+     * Os pagamentos ativos que NÃO acompanham a correção (feitos em outro dia ou que juntam diárias de outras fichas;
+     * ver {@link #moverPagamentosFeitosNaFicha}) limitam a nova data: ela pode ir no máximo até o mais antigo deles.
+     */
+    private void exigirPagamentosNaoAntesDoTrabalho(Long fichaId, java.time.LocalDate dataAntiga, java.time.LocalDate novaData) {
+        var limite = jdbc.sql("""
+                SELECT MIN(p.data_pagamento) FROM pagamento_manobrista p
+                WHERE p.estornado_em IS NULL
+                  AND EXISTS (SELECT 1 FROM pagamento_manobrista_item i JOIN diaria_a_pagar d ON d.id = i.diaria_id
+                              WHERE i.pagamento_id = p.id AND d.ficha_id = :ficha)
+                  AND (p.data_pagamento <> :antiga
+                       OR EXISTS (SELECT 1 FROM pagamento_manobrista_item i JOIN diaria_a_pagar d ON d.id = i.diaria_id
+                                  WHERE i.pagamento_id = p.id AND d.ficha_id <> :ficha))
+                """).param("ficha", fichaId).param("antiga", dataAntiga)
+                .query(java.time.LocalDate.class).list().stream().filter(Objects::nonNull).findFirst().orElse(null);
+        if (limite != null && limite.isBefore(novaData)) {
+            throw new RegraInvalidaException("Esta ficha tem diária paga em " + br(limite) + ", antes da nova data (" + br(novaData)
+                    + "), e o pagamento não pode ficar antes do dia trabalhado. Escolha uma data até " + br(limite)
+                    + " ou estorne o pagamento em Pagamentos de manobristas, corrija a data e pague de novo.");
+        }
     }
 
     /**
