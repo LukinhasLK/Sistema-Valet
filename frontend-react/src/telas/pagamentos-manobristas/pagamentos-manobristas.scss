@@ -7,14 +7,16 @@ pf-pagamentos-manobristas {
 .abas { margin-bottom: 14px; }
 .filtros {
   display: grid;
-  /* Última coluna (auto) é dos botões: ficam na mesma linha dos filtros, à direita. */
-  grid-template-columns: minmax(0, 1.4fr) repeat(5, minmax(0, 1fr)) auto;
+  /* Última coluna (auto) é dos botões: ficam na mesma linha dos filtros, à direita.
+     Início e Fim têm largura mínima para "dd/mm/aaaa" e o botão do calendário não cortarem o texto. */
+  grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr)) repeat(2, minmax(150px, 1fr)) minmax(0, 1fr) auto;
   align-items: end;
   gap: 12px;
   padding: 16px;
   margin-bottom: 16px;
 
   .pf-field { min-width: 0; }
+  .data { min-width: 150px; }
   .acoes { grid-column: -2 / -1; flex-wrap: nowrap; justify-self: end; }
 }
 .contexto { margin-bottom: 16px; }
@@ -46,7 +48,6 @@ pf-pagamentos-manobristas {
 .dialogo fieldset { padding: 0; margin: 0; border: 0; min-width: 0; display: grid; gap: 12px; }
 .dialogo .fim { justify-content: flex-end; }
 .dialogo textarea { padding-block: 8px; height: auto; min-height: 76px; resize: vertical; }
-.dialogo .arquivo { height: auto; padding-block: 8px; }
 .dialogo .orientacao { margin-bottom: 0; }
 .total { background: var(--pf-surface-alt); border-radius: var(--pf-radius-sm); padding: 12px; }
 .total strong { font-size: 17px; }
@@ -60,13 +61,27 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--pf-prima
 .perigo { color: var(--pf-danger); }
 
 @media (prefers-reduced-motion: reduce) { .kpis { animation: none; } }
-@media (max-width: 1080px) {
+/* Celular: os filtros ficam atrás do botão "Filtros" (com a contagem dos ativos). */
+.filtros-recolhidos { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.filtros-recolhidos .contagem {
+  display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; margin-left: 2px;
+  border-radius: 999px; background: var(--pf-blue); color: #fff; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 1280px) {
   .filtros { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .filtros .acoes { grid-column: 1 / -1; justify-self: end; }
+}
+@media (max-width: 1080px) {
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 767px) {
+  /* Abas numa linha só; se a fonte do aparelho for grande, rolam de lado em vez de quebrar. */
+  .abas { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+  .abas::-webkit-scrollbar { display: none; }
+  .abas .pf-btn { flex: 1 0 auto; white-space: nowrap; }
   .filtros { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .filtros .data { min-width: 0; }
   .filtros .busca { grid-column: 1 / -1; }
   .detalhamento { grid-template-columns: 1fr; }
   .pf-table th, .pf-table td { padding-inline: 10px; }

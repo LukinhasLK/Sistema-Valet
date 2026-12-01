@@ -90,6 +90,42 @@ Sem o Mac, entre pelo terminal do navegador no hPanel (VPS → Manage → Termin
 rm /etc/ssh/sshd_config.d/00-parkflash.conf && systemctl reload ssh
 ```
 
+## Google Calendar em tempo real
+
+**O que é.** Cada evento e escala salvo no Park Flash aparece na hora numa agenda do Google (uma agenda por unidade), com título, local, equipe e o link "Abrir no Park Flash". É mão única: Park Flash → Google. Mudar algo na agenda do Google não volta para o sistema. Cancelar apaga o item do Google. Se o Google estiver fora do ar, o sistema segue normal e reenvia sozinho a cada 10 minutos.
+
+**1. Criar a chave (uma vez, no navegador).**
+1. Em console.cloud.google.com crie um projeto e ative a **Google Calendar API**.
+2. Em IAM e administrador → Contas de serviço, crie uma conta (ex.: `parkflash-agenda`) e, em Chaves, gere uma chave **JSON**. Anote o e-mail da conta de serviço (`...@...iam.gserviceaccount.com`).
+3. No Google Agenda, para cada unidade: crie uma agenda, abra Configurações da agenda → **Compartilhar com pessoas específicas** → adicione o e-mail da conta de serviço com a permissão **Fazer alterações nos eventos**. Em Integrar agenda, copie o **ID da agenda**.
+
+**2. Instalar a chave na VPS.**
+```bash
+scp google-calendar.json root@2.24.64.11:/etc/parkflash/google-calendar.json
+ssh root@2.24.64.11 'chown parkflash /etc/parkflash/google-calendar.json && chmod 600 /etc/parkflash/google-calendar.json'
+```
+
+**3. Ligar.** Em `/etc/parkflash/parkflash.env`:
+```
+GOOGLE_CALENDAR_ATIVO=true
+GOOGLE_CALENDAR_CREDENCIAIS=/etc/parkflash/google-calendar.json
+# opcional; padrão https://hitmanpark.com (usado no link "Abrir no Park Flash")
+PARKFLASH_URL_PUBLICA=https://hitmanpark.com
+```
+```bash
+systemctl restart parkflash
+journalctl -u parkflash -n 50 | grep "Google Calendar"
+```
+Deve aparecer "Google Calendar ligado". "desligado" ou "arquivo de credenciais não foi encontrado" significa que nada será sincronizado (o sistema funciona normalmente).
+
+**4. Apontar cada unidade.** No Park Flash, Unidades → Editar → "ID da agenda do Google" (só o proprietário vê e edita). Ao salvar, os eventos e escalas de hoje em diante dessa unidade são publicados na agenda; se a unidade já tinha outra agenda, saem da antiga. Ligue a integração (passo 3) **antes** de preencher o ID: itens criados com a integração desligada não são enviados depois.
+
+**Problemas.** `journalctl -u parkflash | grep "Google Calendar"` mostra avisos como "HTTP 404" (ID errado ou agenda não compartilhada com a conta de serviço) ou "HTTP 403" (permissão insuficiente). Os itens que falharam ficam marcados como pendentes e são reenviados a cada 10 minutos até dar certo.
+
+**Desligar.** `GOOGLE_CALENDAR_ATIVO=false` (ou remova a linha) e `systemctl restart parkflash`. Os eventos já criados permanecem no Google.
+
+**O link .ics continua existindo** (Agenda → link de assinatura) e não depende desta integração; os dois podem funcionar juntos.
+
 ## Comandos úteis na VPS
 
 ```bash

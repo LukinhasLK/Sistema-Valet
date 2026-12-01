@@ -666,3 +666,29 @@ html:has(pf-modal [aria-modal='true']) { overflow: hidden; }
   .sem-conexao__mascote { display: flex; justify-content: center; margin-bottom: 8px; p { max-width: none; margin: 0; } }
   .pf-btn { justify-self: center; }
 }
+
+/* Campos numéricos sem as setinhas do navegador: atrapalham ao digitar (pedido do dono). */
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+/* Celular e telas de toque: campos com 16 px. Abaixo disso o iPhone dá zoom ao tocar no campo e a tela "pula".
+   !important de propósito: vence os tamanhos menores dos componentes (busca, filtros) só nessas telas. */
+@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+/* Dicas de atalho de teclado não fazem sentido em telas de toque. */
+@media (hover: none) and (pointer: coarse) {
+  .so-teclado { display: none !important; }
+}

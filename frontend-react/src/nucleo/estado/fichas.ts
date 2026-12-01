@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { AcaoFicha, Despesa, Ficha, RegistroFicha } from '../modelos';
+import { AcaoFicha, Despesa, Ficha, RegistroFicha, Turno } from '../modelos';
 import { api } from '../servicos/api';
 import { despesasDaFicha, round2 } from '../servicos/calc';
 import { falaEventos } from '../servicos/falas-estado';
@@ -100,16 +100,33 @@ export function resumoMensal(fichas: Ficha[], ano: number, unidadeId: number): R
   return meses;
 }
 
-/** Dia da semana com maior faturamento bruto no período. */
-export function melhorDiaDaSemana(fichas: Ficha[]): { dia: string; total: number } | null {
-  if (!fichas.length) return null;
+/** Faturamento bruto somado por dia da semana (0 = domingo); fichas canceladas não contam. */
+function brutoPorDiaDaSemana(fichas: Ficha[]): number[] {
   const totais = new Array(7).fill(0);
   for (const ficha of fichas) {
+    if (ficha.situacao === 'CANCELADA') continue;
     const indice = DIAS_SEMANA.indexOf(diaDaSemana(ficha.data) as (typeof DIAS_SEMANA)[number]);
     totais[indice] = round2(totais[indice] + ficha.totalBruto);
   }
+  return totais;
+}
+
+/** Dia da semana com maior faturamento bruto no período (ignora fichas canceladas). */
+export function melhorDiaDaSemana(fichas: Ficha[]): { dia: string; total: number } | null {
+  if (!fichas.some((f) => f.situacao !== 'CANCELADA')) return null;
+  const totais = brutoPorDiaDaSemana(fichas);
   const melhor = totais.indexOf(Math.max(...totais));
   return { dia: DIAS_SEMANA[melhor], total: totais[melhor] };
+}
+
+/** Dia da semana com menor faturamento bruto entre os que tiveram ficha (ignora canceladas). */
+export function piorDiaDaSemana(fichas: Ficha[]): { dia: string; total: number } | null {
+  const ativas = fichas.filter((f) => f.situacao !== 'CANCELADA');
+  if (!ativas.length) return null;
+  const totais = brutoPorDiaDaSemana(ativas);
+  const comFicha = new Set(ativas.map((f) => DIAS_SEMANA.indexOf(diaDaSemana(f.data) as (typeof DIAS_SEMANA)[number])));
+  const pior = [...comFicha].reduce((p, i) => (totais[i] < totais[p] ? i : p));
+  return { dia: DIAS_SEMANA[pior], total: totais[pior] };
 }
 
 /** Quantos dias cada manobrista trabalhou no mês/ano e quanto recebeu. */
@@ -127,7 +144,16 @@ export function diariasPorManobrista(fichas: Ficha[], mes: number, ano: number):
 
 const atuais = () => useFichas.getState().fichas;
 
+let inicioControle: Promise<string | null> | null = null;
+
 export const fichasServico = {
+  /** Início do controle de diárias (uma vez só, com cache); null se não conseguir buscar. */
+  inicioControleDiarias(): Promise<string | null> {
+    inicioControle ??= api.get<{ inicio: string | null }>(`${URL}/controle-diarias`)
+      .then((r) => r.inicio ?? null)
+      .catch(() => { inicioControle = null; return null; });
+    return inicioControle;
+  },
   async carregar() {
     useFichas.setState({ fichas: await api.get<Ficha[]>(URL) });
   },
@@ -162,6 +188,12 @@ export const fichasServico = {
     const ficha = await api.post<Ficha>(`${URL}/${id}/transicao`, { acao, justificativa });
     useFichas.setState(({ fichas }) => ({ fichas: fichas.map((item) => (item.id === id ? ficha : item)) }));
     return ficha;
+  },
+  /** Proprietário: corrige data/turno (e as diárias), mesmo com diária paga. O servidor registra o motivo no histórico. */
+  async corrigirData(id: number, corpo: { data: string; turno?: Turno; motivo: string }) {
+    const { mesesAfetados, ...ficha } = await api.post<Ficha & { mesesAfetados?: string[] }>(`${URL}/${id}/correcao-data`, corpo);
+    useFichas.setState(({ fichas }) => ({ fichas: fichas.map((item) => (item.id === id ? ficha : item)).sort(maisRecentePrimeiro) }));
+    return { ficha, mesesAfetados: mesesAfetados ?? [] };
   },
   historico: (id: number) => api.get<RegistroFicha[]>(`${URL}/${id}/historico`),
   async excluir(id: number) {

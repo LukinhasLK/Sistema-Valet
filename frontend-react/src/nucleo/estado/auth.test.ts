@@ -23,6 +23,20 @@ describe('autenticação', () => {
     expect(salvo).not.toContain('123456');
   });
 
+  it('Gerente sem "Ver valores" entra sem buscar despesas (o 403 derrubaria o login)', async () => {
+    const pedro: Usuario = {
+      id: 2, nome: 'Pedro', email: 'pedro@email.com', nivel: 'Gerente',
+      permissoes: { diasFichasPassadas: 0, verValores: false, verPainelRelatorios: false, pagarManobristas: false, editarFichas: false },
+    };
+    const pedidos = apiFalsa({
+      'POST /api/auth/login': { corpo: { token: 'jwt-gerente', usuario: pedro } }, ...cargas,
+      '/api/despesas': { status: 403, corpo: { mensagem: 'Seu perfil não pode ver valores.' } },
+    });
+    expect(await authServico.login('pedro@email.com', '123456')).toBe(true);
+    expect(useAuth.getState().usuario?.id).toBe(2);
+    expect(pedidos.map((p) => p.url)).not.toContain('/api/despesas');
+  });
+
   it('retorna false quando o servidor recusa as credenciais', async () => {
     apiFalsa({ 'POST /api/auth/login': { status: 401, corpo: { mensagem: 'E-mail ou senha incorretos.' } } });
     expect(await authServico.login('dario@email.com', 'errada')).toBe(false);
@@ -95,5 +109,37 @@ describe('autenticação', () => {
     await authServico.trocarSenha('123456', 'nova-senha');
     expect(pedidos[0].metodo).toBe('PUT');
     expect(pedidos[0].corpo).toEqual({ senhaAtual: '123456', novaSenha: 'nova-senha' });
+  });
+
+  describe('permissões atualizadas', () => {
+    const comTudo = { diasFichasPassadas: null, verValores: true, verPainelRelatorios: true, pagarManobristas: true, editarFichas: true };
+
+    it('relê /auth/me e atualiza as permissões da sessão, respeitando o intervalo mínimo', async () => {
+      apiFalsa({ 'POST /api/auth/login': { corpo: { token: 'jwt', usuario: { ...dario, nivel: 'Gerente', permissoes: comTudo } } }, ...cargas, '/api/despesas': { corpo: [] } });
+      await authServico.login('dario@email.com', '123456');
+      const pedidos = apiFalsa({ '/api/auth/me': { corpo: { ...dario, nivel: 'Gerente', permissoes: { ...comTudo, verPainelRelatorios: false } } } });
+      await authServico.atualizarPermissoes(0);
+      expect(useAuth.getState().usuario?.permissoes?.verPainelRelatorios).toBe(false);
+      await authServico.atualizarPermissoes(60_000);
+      expect(pedidos.filter((p) => p.url === '/api/auth/me')).toHaveLength(1);
+    });
+
+    it('um 403 da API dispara a releitura das permissões', async () => {
+      apiFalsa({ 'POST /api/auth/login': { corpo: { token: 'jwt', usuario: { ...dario, nivel: 'Gerente', permissoes: comTudo } } }, ...cargas, '/api/despesas': { corpo: [] } });
+      await authServico.login('dario@email.com', '123456');
+      // Garante que a última releitura ficou "antiga" o bastante para o 403 poder disparar outra.
+      await authServico.atualizarPermissoes(0);
+      await new Promise((r) => setTimeout(r, 5));
+      const pedidos = apiFalsa({
+        '/api/despesas': { status: 403, corpo: { mensagem: 'Seu perfil não vê valores.' } },
+        '/api/auth/me': { corpo: { ...dario, nivel: 'Gerente', permissoes: { ...comTudo, verValores: false, verPainelRelatorios: false } } },
+      });
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(Date.now() + 10_000);
+      await expect(api.get('/despesas')).rejects.toThrow();
+      vi.useRealTimers();
+      await vi.waitFor(() => expect(useAuth.getState().usuario?.permissoes?.verValores).toBe(false));
+      expect(pedidos.some((p) => p.url === '/api/auth/me')).toBe(true);
+    });
   });
 });

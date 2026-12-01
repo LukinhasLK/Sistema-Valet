@@ -7,7 +7,8 @@ import './perdidinho.scss';
 export type Direcao = { x: number; y: number };
 export type Pose = { x: number; y: number; rotation: number; scaleX: number; scaleY: number };
 /** Desenho dos olhos de cada humor. */
-export type Olhos = 'abertos' | 'alegres' | 'piscadela' | 'mirando' | 'redondos' | 'tristes' | 'arregalados' | 'fechados';
+export type Olhos = 'abertos' | 'alegres' | 'piscadela' | 'mirando' | 'redondos' | 'tristes' | 'arregalados' | 'fechados'
+  | 'orgulhosos' | 'pesados' | 'pequenos';
 
 /** Olhos que podem ser pedidos por fora: os do humor ou `espiando` (um fechado, outro aberto). */
 export type OlhosPerdidinho = Olhos | 'espiando';
@@ -24,7 +25,16 @@ export interface PropsPerdidinho extends PropsMascote {
   ciclos?: boolean;
   /** Vira o corpo de leve (−6° e −2 px), como quem dá as costas. 200 ms; instantâneo com reduzir movimento. */
   virado?: boolean;
+  /**
+   * Gesto de momento, tocado UMA vez quando `chave` muda (a montagem não conta como mudança).
+   * Camada própria, separada do humor e do olhar; só transform. Nada com reduzir movimento; nunca em laço.
+   */
+  reacao?: ReacaoPerdidinho;
 }
+
+/** Gestos de momento (catálogo de emoções): todos voltam à pose de base em no máximo 1,5 s. */
+export type TipoReacao = 'sim' | 'nao' | 'espichar' | 'encolher' | 'suspiro' | 'pulinho';
+export interface ReacaoPerdidinho { tipo: TipoReacao; chave: string | number }
 
 /*
  * Linguagem de movimento do Perdidinho (GSAP, só transform/opacity):
@@ -66,7 +76,11 @@ export function olhosDoHumor(humor: HumorMascote): Olhos {
     case 'surpreso': return 'arregalados';
     case 'pensando': return 'redondos';
     case 'apontando': return 'mirando';
-    case 'dormindo': return 'fechados';
+    case 'dormindo':
+    case 'aliviado': return 'fechados';
+    case 'orgulhoso': return 'orgulhosos';
+    case 'sonolento': return 'pesados';
+    case 'envergonhado': return 'pequenos';
     default: return 'abertos';
   }
 }
@@ -77,18 +91,25 @@ export function olhosDoHumor(humor: HumorMascote): Olhos {
  * - `preocupadas`: altas e bem inclinadas, pontas de dentro para cima (prejuízo, "hmm, isso não está bom");
  * - `levantadas`: arcos altos e afastados (susto, urgente);
  * - `calmas`: arcos suaves e simétricos, altura normal (explicando: atento, sem alarme);
- * - `alerta`: UMA só, bem levantada, do lado para onde ele olha (apontando: "olha ali!").
- * Sem sobrancelha: feliz/comemorando (o ^^ basta), acenando (piscadela) e dormindo.
+ * - `alerta`: UMA só, bem levantada, do lado para onde ele olha (apontando: "olha ali!");
+ * - `sem-graca`: retas e curtas, pontas de dentro um pouco acima (envergonhado, mais brandas que as preocupadas);
+ * - `curiosa`: a `alerta` de um lado e a `calmas` do outro, sem espelhar (curioso: "hum, o que é isso?").
+ * `calmas` também no orgulhoso (1 px acima: queixo erguido) e no aliviado (o que o separa do dormindo).
+ * Sem sobrancelha: feliz/comemorando (o ^^ basta), acenando (piscadela), dormindo e sonolento.
  */
-export type Sobrancelhas = 'tristes' | 'preocupadas' | 'levantadas' | 'calmas' | 'alerta';
+export type Sobrancelhas = 'tristes' | 'preocupadas' | 'levantadas' | 'calmas' | 'alerta' | 'sem-graca' | 'curiosa';
 export function sobrancelhasDoHumor(humor: HumorMascote): Sobrancelhas | null {
   switch (humor) {
     case 'triste':
     case 'chorando': return 'tristes';
     case 'pensando': return 'preocupadas';
     case 'surpreso': return 'levantadas';
-    case 'explicando': return 'calmas';
+    case 'explicando':
+    case 'orgulhoso':
+    case 'aliviado': return 'calmas';
     case 'apontando': return 'alerta';
+    case 'envergonhado': return 'sem-graca';
+    case 'curioso': return 'curiosa';
     default: return null;
   }
 }
@@ -116,6 +137,11 @@ export function posturaDoHumor(humor: HumorMascote, lado: PropsMascote['lado']):
     case 'triste':
     case 'chorando': return { x: 0, y: 1.5, rotation: -2, scaleX: 1.03, scaleY: 0.94 }; // murcho
     case 'dormindo': return { ...NEUTRA, y: 0.5, rotation: -6 };    // cabeça pendendo
+    case 'orgulhoso': return { x: 0, y: -1, rotation: -2, scaleX: 0.97, scaleY: 1.04 }; // peito estufado, queixo erguido
+    case 'sonolento': return { ...NEUTRA, y: 0.5, rotation: -3 };   // cabeça começando a pesar
+    case 'envergonhado': return { x: 0, y: 1, rotation: -3, scaleX: 1.03, scaleY: 0.96 }; // encolhido, de lado
+    case 'curioso': return { ...NEUTRA, rotation: 7 };              // cabeça bem de lado: "hum?"
+    // aliviado: em pé, neutro (o suspiro de entrada é do gesto).
     default: return NEUTRA;
   }
 }
@@ -139,14 +165,16 @@ export function rostoDoHumor(humor: HumorMascote, lado: PropsMascote['lado']): s
 }
 
 /** Olhos que piscam (os outros já estão fechados ou em arco). */
-const PISCAM: ReadonlySet<OlhosPerdidinho> = new Set(['abertos', 'mirando', 'redondos', 'tristes', 'arregalados']);
+const PISCAM: ReadonlySet<OlhosPerdidinho> = new Set(['abertos', 'mirando', 'redondos', 'tristes', 'arregalados', 'pesados', 'pequenos']);
 
 /** Olhar fixo de cada humor (null = livre: segue o mouse em ponteiro fino). */
 function olharDoHumor(humor: HumorMascote, lado: PropsMascote['lado']): Direcao | null {
   if (humor === 'pensando') return { x: -0.5, y: -1 };
   if (humor === 'apontando') return direcaoApontada(lado);
   if (humor === 'triste' || humor === 'chorando') return { x: 0, y: 0.8 };
-  if (humor === 'dormindo') return { x: 0, y: 0 };
+  if (humor === 'dormindo' || humor === 'aliviado' || humor === 'sonolento') return { x: 0, y: 0 };
+  if (humor === 'orgulhoso') return { x: 0, y: -0.3 };
+  if (humor === 'envergonhado') return { x: -0.6, y: 0.7 }; // desvia o olhar, para baixo e para o lado
   return null;
 }
 
@@ -163,6 +191,53 @@ function poseAtual(el: Element): Pose {
 const gota = (x: number, y: number) =>
   `M${x} ${y} C${x + 1.6} ${y + 2.4} ${x + 2.4} ${y + 3.6} ${x + 2.4} ${y + 4.6} A2.4 2.4 0 0 1 ${x - 2.4} ${y + 4.6} C${x - 2.4} ${y + 3.6} ${x - 1.6} ${y + 2.4} ${x} ${y} Z`;
 
+/** Suspiro (1,2 s): inspira (espicha 3%), solta o ar (murcha 5% e desce 1 px) e volta. Do aliviado e da reação. */
+const suspiro = (el: Element) => gsap.timeline()
+  .to(el, { scaleY: 1.03, duration: 0.25, ease: EASE.suave })
+  .to(el, { scaleY: 0.95, y: 1, duration: 0.45, ease: 'sine.out' })
+  .to(el, { scaleY: 1, y: 0, duration: 0.5, ease: EASE.suave });
+
+/**
+ * Gestos de momento (prop `reacao`), na camada própria. Todos terminam na pose neutra (a base do
+ * humor fica na postura), em no máximo 1,5 s, e nunca repetem:
+ * - `sim`: cabeceio duplo, desce 1,5 px (320 ms);
+ * - `nao`: tremidinha ±1,5 px, três vezes (240 ms);
+ * - `espichar`: estica 6% (240 ms) e assenta com mola (300 ms);
+ * - `encolher`: encolhe 4% (200 ms), segura um instante e volta;
+ * - `suspiro`: o do aliviado (1,2 s);
+ * - `pulinho`: sobe 4 px e volta (180 ms), com um pouso curto.
+ */
+export function tocarReacao(el: Element, tipo: TipoReacao): gsap.core.Timeline {
+  const tl = gsap.timeline();
+  tl.set(el, { transformOrigin: '50% 100%' });
+  switch (tipo) {
+    case 'sim':
+      tl.to(el, { y: 1.5, duration: 0.08, ease: 'power2.out' }).to(el, { y: 0, duration: 0.08, ease: 'power2.in' })
+        .to(el, { y: 1.5, duration: 0.08, ease: 'power2.out' }).to(el, { y: 0, duration: 0.08, ease: 'power2.in' });
+      break;
+    case 'nao':
+      tl.to(el, { keyframes: { x: [0, 1.5, -1.5, 1.5, -1.5, 0], easeEach: 'sine.inOut' }, duration: 0.24, ease: 'none' });
+      break;
+    case 'espichar':
+      tl.to(el, { scaleY: 1.06, scaleX: 0.98, duration: 0.24, ease: EASE.saida })
+        .to(el, { scaleY: 1, scaleX: 1, duration: 0.3, ease: EASE.mola });
+      break;
+    case 'encolher':
+      tl.to(el, { scaleY: 0.96, scaleX: 1.02, duration: 0.2, ease: EASE.saida })
+        .to(el, { scaleY: 1, scaleX: 1, duration: 0.32, ease: EASE.suave }, '+=0.3');
+      break;
+    case 'suspiro':
+      tl.add(suspiro(el));
+      break;
+    case 'pulinho':
+      tl.to(el, { y: -4, duration: 0.09, ease: EASE.saida }).to(el, { y: 0, duration: 0.09, ease: EASE.entrada })
+        .to(el, { scaleX: 1.04, scaleY: 0.96, duration: 0.05, ease: 'power1.out' })
+        .to(el, { scaleX: 1, scaleY: 1, duration: 0.2, ease: EASE.mola });
+      break;
+  }
+  return tl;
+}
+
 // Espessura: a mesma forma repetida em diagonal, atrás da face.
 const PROFUNDIDADE = [4, 3.5, 3, 2.5, 2, 1.5, 1, 0.5];
 
@@ -173,6 +248,8 @@ const PROFUNDIDADE = [4, 3.5, 3, 2.5, 2, 1.5, 1, 0.5];
  * Camadas do SVG (cada uma com um dono de movimento, para nada brigar):
  * - `entrada`: aparece uma vez ao montar (opacidade + escala a partir da base);
  * - `respira`: ciclo de repouso (escala vertical mínima, ancorada na base);
+ * - `reacao`: gesto de momento pedido por fora (prop `reacao`), uma vez por chave;
+ * - `postura` (CSS, 300 ms): a pose de repouso do humor;
  * - `gesto`: o gesto do humor (antecipação, pulo, pouso), sempre começando da pose anterior;
  * - `olhar` (CSS transition) e `olhos` (piscar com GSAP).
  *
@@ -182,13 +259,14 @@ const PROFUNDIDADE = [4, 3.5, 3, 2.5, 2, 1.5, 1, 0.5];
 /** Sem boca: a expressão é só dos olhos. `falando` faz parte do contrato do tour e é ignorado aqui. */
 export function Perdidinho({
   humor, passo, lado, reduzirMovimento, decorativo = false, tamanho = 64,
-  olhar: olharPedido, olhos: olhosPedidos, ciclos: comCiclos = true, virado = false,
+  olhar: olharPedido, olhos: olhosPedidos, ciclos: comCiclos = true, virado = false, reacao,
 }: PropsPerdidinho) {
   const id = useId().replace(/:/g, '');
   const svg = useRef<SVGSVGElement>(null);
   const entrada = useRef<SVGGElement>(null);
   const respira = useRef<SVGGElement>(null);
   const vira = useRef<SVGGElement>(null);
+  const reage = useRef<SVGGElement>(null);
   const postura = useRef<SVGGElement>(null);
   const suor = useRef<SVGPathElement>(null);
   const gesto = useRef<SVGGElement>(null);
@@ -393,6 +471,18 @@ export function Perdidinho({
           .to(corpo, { scaleX: 1, scaleY: 1, duration: 0.28, ease: 'back.out(2.5)' });
       }
 
+      if (humor === 'aliviado') {
+        // Ao chegar, um suspiro só (sem laço): "ufa".
+        gsap.timeline({ delay: t0 + 0.05 }).add(suspiro(corpo));
+      }
+
+      if (humor === 'sonolento') {
+        // Um cabeceio só: a cabeça pesa devagar (de −3° da postura até −7°) e volta num tranco curto.
+        gsap.timeline({ delay: t0 + 0.6 })
+          .to(corpo, { rotation: -4, duration: 0.9, ease: EASE.suave })
+          .to(corpo, { rotation: 0, duration: 0.3, ease: 'power2.out' });
+      }
+
       if (humor === 'dormindo') {
         // A cabeça pendida é da postura (CSS); os "z" sobem e somem, um depois do outro.
         const zs = zzz.current ? [...zzz.current.children] : [];
@@ -417,7 +507,7 @@ export function Perdidinho({
   }, [humor, passo, lado, parado, comCiclos]);
 
   // Respiração em repouso, ancorada na base (mais lenta e funda dormindo; curta e cansada triste).
-  const ritmo = humor === 'dormindo' ? 'lento' : humor === 'triste' || humor === 'chorando' ? 'cansado' : 'normal';
+  const ritmo = humor === 'dormindo' || humor === 'sonolento' ? 'lento' : humor === 'triste' || humor === 'chorando' ? 'cansado' : 'normal';
   useLayoutEffect(() => {
     const el = respira.current;
     if (parado || !el) return;
@@ -464,15 +554,17 @@ export function Perdidinho({
       if (suor.current && !soOlhos) gsap.from(suor.current, { opacity: 0, y: -1.5, duration: 0.3, ease: EASE.saida, delay: 0.12 });
       if (!PISCAM.has(tipoOlhos)) return;
 
+      // Sonolento: pálpebra pesada fecha devagar (200 ms) e custa a abrir; nunca pisca duas vezes.
+      const pesada = tipoOlhos === 'pesados';
       const lenta = tipoOlhos === 'tristes';
-      const fechar = { scaleY: 0.1, duration: lenta ? 0.1 : 0.07, ease: EASE.entrada };
-      const abrir = { scaleY: 1, duration: lenta ? 0.2 : 0.12, ease: EASE.saida };
+      const fechar = { scaleY: 0.1, duration: pesada ? 0.2 : lenta ? 0.1 : 0.07, ease: pesada ? EASE.suave : EASE.entrada };
+      const abrir = { scaleY: 1, duration: pesada ? 0.34 : lenta ? 0.2 : 0.12, ease: EASE.saida };
       const simples = gsap.timeline({ paused: true }).to(el, fechar).to(el, abrir);
       const dupla = gsap.timeline({ paused: true }).to(el, fechar).to(el, abrir).to(el, { ...fechar, duration: 0.06 }, '+=0.08').to(el, abrir);
       const intervalo = () => gsap.utils.random(2.4, 5.6);
       // Um só relógio, reaproveitado: nada se acumula em sessões longas.
       const r = gsap.delayedCall(intervalo(), () => {
-        (Math.random() < 0.22 ? dupla : simples).restart();
+        (!pesada && Math.random() < 0.22 ? dupla : simples).restart();
         r.delay(intervalo()).restart(true);
       });
       relogio = ciclo(r);
@@ -513,6 +605,29 @@ export function Perdidinho({
     const tw = gsap.to(el, { ...pose, duration: 0.2, ease: 'power2.out', overwrite: 'auto' });
     return () => { tw.kill(); };
   }, [virado, parado]);
+
+  // Reação de momento: toca uma vez a cada `chave` nova (a montagem só registra a chave, sem tocar).
+  // Uma reação nova interrompe a anterior e parte da pose em que ela estava (todas terminam no neutro).
+  const chaveReacao = reacao?.chave;
+  const tipoReacao = reacao?.tipo;
+  const ultimaChave = useRef(chaveReacao);
+  const animReacao = useRef<gsap.core.Timeline | null>(null);
+  useEffect(() => {
+    if (chaveReacao === ultimaChave.current) return;
+    ultimaChave.current = chaveReacao;
+    const el = reage.current;
+    if (parado || !el || chaveReacao === undefined || !tipoReacao) return;
+    animReacao.current?.kill();
+    animReacao.current = tocarReacao(el, tipoReacao);
+  }, [chaveReacao, tipoReacao, parado]);
+  // Reduzir movimento ligado no meio de uma reação: para e volta à base na hora.
+  useEffect(() => {
+    if (!parado || !animReacao.current) return;
+    animReacao.current.kill();
+    animReacao.current = null;
+    if (reage.current) gsap.set(reage.current, { clearProps: 'transform' });
+  }, [parado]);
+  useEffect(() => () => { animReacao.current?.kill(); animReacao.current = null; }, []);
 
   // Fora da tela, os ciclos infinitos param (economia em páginas longas e no celular).
   useEffect(() => {
@@ -576,6 +691,7 @@ export function Perdidinho({
           <ellipse ref={sombra} className="perdidinho__sombra" cx="29" cy="61.5" rx="17" ry="2.4" />
           <g ref={respira}>
             <g ref={vira}>
+            <g ref={reage} className="perdidinho__reacao">
             <g ref={postura} className="perdidinho__postura" style={{ transform: posturaCss }}>
             <g ref={gesto}>
               <g className="perdidinho__lado">
@@ -586,8 +702,8 @@ export function Perdidinho({
               <path className="perdidinho__brilho" d="M10.8 22.6 Q11.2 18.6 15.2 18" strokeOpacity="0.28" strokeWidth="2.2" strokeLinecap="round" fill="none" />
               {/* Raio âmbar do logo, no canto da face. */}
               <path className="perdidinho__raio" d="M44.6 44.5 L40.4 50.2 H43.2 L41.8 55.2 L46.2 49 H43.4 Z" />
-              {humor === 'pensando' && (
-                // Preocupado: gotinha de suor na têmpora (o único sinal além do rosto, bem discreto).
+              {(humor === 'pensando' || humor === 'envergonhado') && (
+                // Preocupado / sem graça: gotinha de suor na têmpora (o único sinal além do rosto, bem discreto).
                 <path ref={suor} className="perdidinho__suor" d={gota(44.6, 17.6)} strokeWidth="0.9" strokeLinejoin="round" />
               )}
               <g ref={olhar} className="perdidinho__olhar" style={{ transform: transformOlhar({ x: olharX, y: olharY }) }}>
@@ -650,6 +766,27 @@ export function Perdidinho({
                       <rect className="perdidinho__olhos" x="32.5" y="31" width="6" height="8" rx="3" />
                     </g>
                   )}
+                  {tipoOlhos === 'orgulhosos' && (
+                    // Orgulhoso: ^^ mais baixos, largos e rasos que os do feliz (satisfação contida, não euforia).
+                    <g className="perdidinho__orgulhoso perdidinho__traco" strokeWidth="3.4" strokeLinecap="round" fill="none">
+                      <path d="M16.2 39.4 Q20.5 33.4 24.8 39.4" />
+                      <path d="M31.2 39.4 Q35.5 33.4 39.8 39.4" />
+                    </g>
+                  )}
+                  {tipoOlhos === 'pesados' && (
+                    // Sonolento: pálpebra reta a meia altura (metade de baixo do olho à vista).
+                    <g className="perdidinho__olhos perdidinho__pesados">
+                      <path d="M17.5 34.5 H23.5 V38 A3 3 0 0 1 17.5 38 Z" />
+                      <path d="M32.5 34.5 H38.5 V38 A3 3 0 0 1 32.5 38 Z" />
+                    </g>
+                  )}
+                  {tipoOlhos === 'pequenos' && (
+                    // Envergonhado: abertos, mas menores (9 em vez de 12), como quem se encolhe.
+                    <g className="perdidinho__olhos perdidinho__pequenos">
+                      <rect x="17.5" y="30.5" width="6" height="9" rx="3" />
+                      <rect x="32.5" y="30.5" width="6" height="9" rx="3" />
+                    </g>
+                  )}
                   {tipoOlhos === 'fechados' && (
                     // Arcos baixos e rasos (‿‿), opostos ao ^^ do feliz.
                     <g className="perdidinho__fechados perdidinho__traco" strokeWidth="2.8" strokeLinecap="round" fill="none">
@@ -684,9 +821,23 @@ export function Perdidinho({
                       </>
                     )}
                     {tipoSobrancelhas === 'calmas' && (
-                      // Arcos suaves e simétricos, na altura normal: atento e tranquilo.
-                      <>
+                      // Arcos suaves e simétricos, na altura normal: atento e tranquilo (1 px acima no orgulhoso).
+                      <g transform={humor === 'orgulhoso' ? 'translate(0 -1)' : undefined}>
                         <path d="M17 25.6 Q20.5 23.6 24 25.2" />
+                        <path d="M32 25.2 Q35.5 23.6 39 25.6" />
+                      </g>
+                    )}
+                    {tipoSobrancelhas === 'sem-graca' && (
+                      // Retas e curtas, pontas de dentro um pouco acima: sem graça, mais brandas que as preocupadas.
+                      <>
+                        <path d="M17 26 L23 23.6" />
+                        <path d="M33 23.6 L39 26" />
+                      </>
+                    )}
+                    {tipoSobrancelhas === 'curiosa' && (
+                      // Uma levantada (a da `alerta`) e a outra calma: "hum, o que é isso?".
+                      <>
+                        <path d="M15.4 25.4 Q18.8 18.4 24.6 21.2" />
                         <path d="M32 25.2 Q35.5 23.6 39 25.6" />
                       </>
                     )}
@@ -705,6 +856,7 @@ export function Perdidinho({
                 )}
               </g>
               </g>
+            </g>
             </g>
             </g>
             </g>

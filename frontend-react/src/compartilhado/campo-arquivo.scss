@@ -1,0 +1,40 @@
+.campo-arquivo { display: grid; gap: 8px; }
+/* Input nativo escondido, mas focável/acessível (o foco é espelhado no botão). */
+.campo-arquivo__entrada { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; clip-path: inset(50%); pointer-events: none; }
+.campo-arquivo__area {
+  display: grid; justify-items: center; gap: 8px; padding: 20px 16px; text-align: center;
+  border: 1.5px dashed var(--pf-border-strong); border-radius: var(--pf-radius-sm, 10px);
+  background: var(--pf-surface-alt); color: var(--pf-text-secondary);
+  transition: border-color .15s, background-color .15s;
+  p { margin: 0; color: var(--pf-text); font-size: 14px; }
+}
+.campo-arquivo[data-arrastando] .campo-arquivo__area { border-color: var(--pf-primary); background: var(--pf-primary-soft); }
+.campo-arquivo:has(.campo-arquivo__entrada:focus-visible) .campo-arquivo__area .pf-btn,
+.campo-arquivo:has(.campo-arquivo__entrada:focus-visible) .campo-arquivo__acoes .pf-btn:first-child { box-shadow: var(--pf-focus); outline: 2px solid var(--pf-primary); }
+.campo-arquivo__escolhido {
+  display: flex; align-items: center; gap: 12px; padding: 12px; flex-wrap: wrap;
+  border: 1px solid var(--pf-border); border-radius: var(--pf-radius-sm, 10px); background: var(--pf-surface);
+}
+.campo-arquivo__miniatura {
+  flex: none; width: 48px; height: 48px; display: grid; place-items: center; overflow: hidden;
+  border-radius: 8px; background: var(--pf-primary-soft); color: var(--pf-primary);
+  img { width: 100%; height: 100%; object-fit: cover; }
+}
+.campo-arquivo__texto { flex: 1 1 140px; min-width: 0; display: grid; gap: 2px;
+  strong { font-size: 14px; overflow-wrap: anywhere; }
+  small { color: var(--pf-text-muted); font-size: 12px; }
+}
+.campo-arquivo__barra { display: block; height: 4px; margin-top: 4px; border-radius: 2px; background: var(--pf-border); overflow: hidden;
+  span { display: block; height: 100%; background: var(--pf-primary); transition: width .2s; }
+}
+.campo-arquivo__acoes { display: flex; gap: 6px; flex-wrap: wrap; }
+.campo-arquivo__dica { margin: 0; font-size: 12px; color: var(--pf-text-muted); }
+.campo-arquivo .pf-error:empty { display: none; }
+.campo-arquivo__anuncio { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; }
+@media (max-width: 640px) {
+  .campo-arquivo .pf-btn { min-height: 44px; }
+  .campo-arquivo__acoes { width: 100%; }
+  .campo-arquivo__acoes .pf-btn { flex: 1; }
+  .campo-arquivo__area .pf-btn { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { .campo-arquivo__area, .campo-arquivo__barra span { transition: none; } }

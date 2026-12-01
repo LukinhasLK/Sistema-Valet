@@ -34,11 +34,13 @@ public class AuthService {
     private final PasswordEncoder encoder;
     private final JwtService jwt;
     private final JdbcClient jdbc;
+    private final PermissoesPerfilService permissoes;
     private final Clock relogio = Clock.systemUTC();
     /** Comparado quando a conta não existe: a resposta leva o mesmo tempo e não revela quais contas existem. */
     private final String hashFicticio;
 
-    public AuthService(UsuarioRepository usuarios, PasswordEncoder encoder, JwtService jwt, JdbcClient jdbc) {
+    public AuthService(UsuarioRepository usuarios, PasswordEncoder encoder, JwtService jwt, JdbcClient jdbc, PermissoesPerfilService permissoes) {
+        this.permissoes = permissoes;
         this.usuarios = usuarios;
         this.encoder = encoder;
         this.jwt = jwt;
@@ -78,7 +80,7 @@ public class AuthService {
             jdbc.sql("DELETE FROM login_tentativa WHERE identificador = :chave").param("chave", chave).update();
         }
         Usuario usuario = conta.get();
-        return new LoginResponse(jwt.gerar(usuario), UsuarioResponse.de(usuario));
+        return new LoginResponse(jwt.gerar(usuario), UsuarioResponse.de(usuario, permissoes.efetivas(usuario.getNivel())));
     }
 
     private void registrarFalha(String chave, Optional<Tentativa> anterior, OffsetDateTime agora) {
@@ -104,7 +106,8 @@ public class AuthService {
 
     @Transactional(readOnly = true)
     public UsuarioResponse atual(Long usuarioId) {
-        return UsuarioResponse.de(buscar(usuarioId));
+        Usuario usuario = buscar(usuarioId);
+        return UsuarioResponse.de(usuario, permissoes.efetivas(usuario.getNivel()));
     }
 
     @Transactional

@@ -14,8 +14,13 @@ const b = await puppeteer.launch({ executablePath: process.env.CHROME ?? '/Appli
 const esp = (ms) => new Promise((r) => setTimeout(r, ms));
 let total = 0;
 
-async function auditar(p, rota) {
+async function auditar(p, rota, rolarPara) {
   await p.goto(`${BASE}${rota}`, { waitUntil: 'networkidle0' });
+  // Palcos do Perdidinho só montam ao chegar na seção: rola até lá para auditar com eles na tela.
+  if (rolarPara) {
+    await p.evaluate((s) => document.querySelector(s)?.scrollIntoView({ block: 'center' }), rolarPara);
+    await p.waitForSelector(`${rolarPara} .palco`, { timeout: 8000 });
+  }
   await esp(700);
   await p.evaluate(axe);
   const atual = new URL(p.url()).pathname;
@@ -24,7 +29,7 @@ async function auditar(p, rota) {
   const r = await p.evaluate(async () => (await window.axe.run({ exclude: [['.logo__flash']] }, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } })).violations
     .map((v) => ({ id: v.id, impacto: v.impact, ajuda: v.help, alvos: v.nodes.slice(0, 3).map((n) => n.target.join(' ')), qtd: v.nodes.length })));
   total += r.length;
-  console.log(`${r.length ? '❌' : '✅'} ${rota}${r.length ? '' : ' — sem violações'}`);
+  console.log(`${r.length ? '❌' : '✅'} ${rota}${rolarPara ? ' (palco do Perdidinho na tela)' : ''}${r.length ? '' : ' — sem violações'}`);
   for (const v of r) console.log(`   • [${v.impacto}] ${v.id} (${v.qtd}): ${v.ajuda}\n     ${v.alvos.join(' | ')}`);
 }
 
@@ -35,6 +40,8 @@ for (const largura of [1366, 390]) {
   await p.setViewport({ width: largura, height: 900, isMobile: largura < 700 });
   await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
   for (const rota of ROTAS_PUBLICAS) await auditar(p, rota);
+  await auditar(p, '/conheca', '#como-funciona .apresentacao-reserva');
+  await auditar(p, '/google-calendar', '.gc-demo-reserva');
   // Entra como um usuário que volta ao sistema: token obtido pela API (mesma origem, via proxy do Vite).
   const { token } = await (await fetch(`${BASE}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ identificador: 'lucasrodrigues.10@icloud.com', senha: '123456' }) })).json();

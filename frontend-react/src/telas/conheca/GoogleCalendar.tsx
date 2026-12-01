@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
 import { gsap } from 'gsap';
 import { Icone } from '../../compartilhado/Icone';
@@ -10,6 +10,23 @@ import { AgendaExemplo } from './AgendaExemplo';
 import { RodapePublico } from './RodapePublico';
 import { TopoPublico } from './TopoPublico';
 import './conheca.scss';
+
+const DemoGoogleCalendar = lazy(() => import('./DemoGoogleCalendar'));
+
+/** Vira verdadeiro (uma vez) quando o elemento aparece na tela. Sem IntersectionObserver, já nasce verdadeiro. */
+function useEntrouNaTela(ref: RefObject<Element>): boolean {
+  const [entrou, setEntrou] = useState(() => !('IntersectionObserver' in window));
+  useEffect(() => {
+    const el = ref.current;
+    if (entrou || !el) return;
+    const observador = new IntersectionObserver(([e]) => {
+      if (e.isIntersecting) { setEntrou(true); observador.disconnect(); }
+    });
+    observador.observe(el);
+    return () => observador.disconnect();
+  }, [ref, entrou]);
+  return entrou;
+}
 
 /** O que vai para a agenda: os mesmos campos que o servidor publica no link (.ics). */
 const CONTEUDO = [
@@ -92,6 +109,9 @@ export default function GoogleCalendar() {
     caminho: '/google-calendar',
   });
   const raiz = useRef<HTMLDivElement>(null);
+  // A demo só é baixada e montada quando a seção entra na tela; a reserva de altura evita salto de layout.
+  const reservaDemo = useRef<HTMLDivElement>(null);
+  const demoMontada = useEntrouNaTela(reservaDemo);
   const nivel = useAuth((s) => s.usuario?.nivel ?? null);
   const podeGerar = podeAcessar(nivel, 'eventos');
   const destino = podeGerar ? '/app/perfil' : nivel ? '/app' : `/login?redirectTo=${encodeURIComponent('/app/perfil')}`;
@@ -139,6 +159,20 @@ export default function GoogleCalendar() {
               </ul>
             </div>
             <AgendaExemplo />
+          </section>
+
+          <section id="demonstracao" className="gc__bloco" aria-labelledby="gc-demo">
+            <div className="secao__cabeca">
+              <h2 id="gc-demo">Veja como chega ao seu celular</h2>
+              <p>Quatro passos, do evento ao celular, com dados fictícios. A demonstração roda sozinha.</p>
+            </div>
+            <div ref={reservaDemo} className="gc-demo-reserva">
+              {demoMontada && (
+                <Suspense fallback={null}>
+                  <DemoGoogleCalendar destino={destino} rotuloAcao={rotuloAcao} />
+                </Suspense>
+              )}
+            </div>
           </section>
 
           <section className="gc__bloco" aria-labelledby="gc-conteudo">

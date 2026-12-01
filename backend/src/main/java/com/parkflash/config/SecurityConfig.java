@@ -50,7 +50,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/agenda/*.ics").permitAll()
                         .requestMatchers("/api/agenda/link").hasAnyRole(GESTAO)
 
-                        .requestMatchers("/api/usuarios/**", "/api/unidades/*/auditoria", "/api/relatorios/divisao-lucro").hasRole(PROPRIETARIO)
+                        .requestMatchers("/api/usuarios/**", "/api/unidades/*/auditoria", "/api/relatorios/divisao-lucro", "/api/permissoes-perfil/**").hasRole(PROPRIETARIO)
                         .requestMatchers("/api/socios/**").hasRole(PROPRIETARIO)
                         .requestMatchers(HttpMethod.GET, "/api/sociedade").hasAnyRole(PROPRIETARIO, "SOCIO")
 
@@ -60,13 +60,14 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/manobristas").hasAnyRole(OPERACAO)
                         .requestMatchers(HttpMethod.POST, "/api/manobristas").hasAnyRole(OPERACAO)
                         .requestMatchers("/api/manobristas/**").hasRole(PROPRIETARIO)
+                        .requestMatchers(HttpMethod.POST, "/api/fichas/*/correcao-data").hasRole(PROPRIETARIO)
                         .requestMatchers(HttpMethod.PUT, "/api/fichas/**").hasAnyRole(GESTAO)
                         .requestMatchers(HttpMethod.DELETE, "/api/fichas/**").hasAnyRole(GESTAO)
 
-                        .requestMatchers(HttpMethod.GET, "/api/auth/me", "/api/pendencias").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/auth/me", "/api/pendencias", "/api/conquistas").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/auth/senha").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/auth/sair-de-todos").authenticated()
-                        .requestMatchers(HttpMethod.GET, "/api/fichas", "/api/fichas/*", "/api/fichas/*/historico").hasAnyRole(OPERACAO)
+                        .requestMatchers(HttpMethod.GET, "/api/fichas", "/api/fichas/*", "/api/fichas/*/historico", "/api/fichas/controle-diarias").hasAnyRole(OPERACAO)
                         .requestMatchers(HttpMethod.POST, "/api/fichas", "/api/fichas/*/transicao").hasAnyRole(OPERACAO)
                         .anyRequest().denyAll())
                 .exceptionHandling(e -> e

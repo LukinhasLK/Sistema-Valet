@@ -18,9 +18,10 @@ const LINKS = [
 /** Barra superior das páginas públicas (apresentação e planos), com menu no celular. */
 export function TopoPublico() {
   const nivel = useAuth((s) => s.usuario?.nivel ?? null);
+  const permissoes = useAuth((s) => s.usuario?.permissoes);
   const [aberto, setAberto] = useState(false);
   const botaoMenu = useRef<HTMLButtonElement>(null);
-  const destino = nivel ? rotaInicial(nivel) : '/login';
+  const destino = nivel ? rotaInicial(nivel, permissoes) : '/login';
 
   // Esc fecha o menu móvel e devolve o foco ao botão que o abriu.
   useEffect(() => {

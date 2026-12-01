@@ -1,4 +1,5 @@
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { CabecalhoPagina } from '../../compartilhado/CabecalhoPagina';
 import { Confirmar } from '../../compartilhado/Confirmar';
 import { HistoricoAdministrativo } from '../../compartilhado/HistoricoAdministrativo';
@@ -15,6 +16,8 @@ import { useUnidades } from '../../nucleo/estado/unidades';
 import { usuariosServico, useUsuarios } from '../../nucleo/estado/usuarios';
 import { NivelAcesso, NIVEIS_ACESSO, Unidade, Usuario } from '../../nucleo/modelos';
 import { CampoSelecao } from '../../compartilhado/CampoSelecao';
+import { reagir } from '../../nucleo/servicos/reacoes';
+import { mensagemDeErro } from '../../nucleo/servicos/api';
 import './usuarios.scss';
 
 const CLASSE_NIVEL: Record<NivelAcesso, string> = {
@@ -23,6 +26,9 @@ const CLASSE_NIVEL: Record<NivelAcesso, string> = {
   Operador: 'pf-badge--gray',
   'Sócio': 'pf-badge--green',
 };
+
+/** O servidor recusa reativar login de sócio (o vínculo com o sócio é desfeito ao desativar). */
+const SOCIO_SEM_REATIVACAO = 'Login de sócio perde o vínculo ao ser desativado. Crie um novo login para o sócio.';
 
 function resumoEscopo(usuario: Usuario, unidades: Unidade[], nomeSocio: (id?: number | null) => string): string {
   if (usuario.nivel === 'Proprietário') return 'Todas as unidades';
@@ -41,11 +47,18 @@ export default function Usuarios() {
   const [mostrarInativos, setMostrarInativos] = useState(false);
   const usuarios = useMemo(() => todos.filter((u) => mostrarInativos || u.ativo !== false), [todos, mostrarInativos]);
   const [salvando, setSalvando] = useState(false);
+  /** Barra o segundo toque antes do novo render (o estado sozinho chega atrasado). */
+  const salvandoRef = useRef(false);
   const [formAberto, setFormAberto] = useState(false);
   const [editando, setEditando] = useState<Usuario | null>(null);
   /** Sócios que ainda não têm login (o de quem está sendo editado continua na lista). */
   const sociosLivres = socios.filter((x) => x.id === editando?.socioId || !todos.some((u) => u.ativo !== false && u.socioId === x.id));
-  const [paraExcluir, setParaExcluir] = useState<Usuario | null>(null);
+  const [paraDesativar, setParaDesativar] = useState<Usuario | null>(null);
+  const [paraReativar, setParaReativar] = useState<Usuario | null>(null);
+  const [reativando, setReativando] = useState(false);
+  /** Recusa do servidor (ex.: login de sócio que perdeu o vínculo), mostrada no próprio diálogo. */
+  const [erroReativar, setErroReativar] = useState('');
+  const reativandoRef = useRef(false);
   const [emailDuplicado, setEmailDuplicado] = useState(false);
   const f = useFormulario(
     { nome: '', email: '', nivel: 'Operador' as NivelAcesso, senha: '', unidadeIds: [] as number[], socioId: '' },
@@ -58,12 +71,18 @@ export default function Usuarios() {
     }),
   );
 
+  const [valoresIniciais, setValoresIniciais] = useState(f.valores);
+  /** Algo foi digitado desde que o formulário abriu (para perguntar antes de descartar). */
+  const formularioSujo = formAberto && JSON.stringify(f.valores) !== JSON.stringify(valoresIniciais);
+
   /** O usuário da sessão não pode se excluir. */
   const ehVoce = (u: Usuario) => sessao?.id === u.id;
 
   function abrir(usuario?: Usuario) {
     setEditando(usuario ?? null);
-    f.resetar({ nome: usuario?.nome ?? '', email: usuario?.email ?? '', nivel: usuario?.nivel ?? 'Operador', senha: '', unidadeIds: usuario?.unidadeIds ?? [], socioId: usuario?.socioId ? String(usuario.socioId) : '' });
+    const valores = { nome: usuario?.nome ?? '', email: usuario?.email ?? '', nivel: usuario?.nivel ?? 'Operador' as NivelAcesso, senha: '', unidadeIds: usuario?.unidadeIds ?? [], socioId: usuario?.socioId ? String(usuario.socioId) : '' };
+    f.resetar(valores);
+    setValoresIniciais(valores);
     setEmailDuplicado(false);
     setFormAberto(true);
   }
@@ -73,7 +92,7 @@ export default function Usuarios() {
 
   async function salvar(evento: FormEvent) {
     evento.preventDefault();
-    if (salvando) return;
+    if (salvandoRef.current) return;
     if (!f.valido) {
       f.tocarTodos();
       return;
@@ -82,6 +101,7 @@ export default function Usuarios() {
       setEmailDuplicado(true);
       return;
     }
+    salvandoRef.current = true;
     setSalvando(true);
     try {
       const { socioId, ...valores } = f.valores;
@@ -96,13 +116,14 @@ export default function Usuarios() {
     } catch (erro) {
       avisos.erro(erro);
     } finally {
+      salvandoRef.current = false;
       setSalvando(false);
     }
   }
 
-  async function confirmarExclusao() {
-    const usuario = paraExcluir;
-    setParaExcluir(null);
+  async function confirmarDesativacao() {
+    const usuario = paraDesativar;
+    setParaDesativar(null);
     if (!usuario || ehVoce(usuario)) return;
     try {
       await usuariosServico.excluir(usuario.id);
@@ -112,10 +133,36 @@ export default function Usuarios() {
     }
   }
 
+  function abrirReativacao(usuario: Usuario) {
+    setErroReativar('');
+    setParaReativar(usuario);
+  }
+
+  async function confirmarReativacao() {
+    const usuario = paraReativar;
+    if (!usuario || reativandoRef.current) return;
+    reativandoRef.current = true;
+    setReativando(true);
+    setErroReativar('');
+    try {
+      await usuariosServico.reativar(usuario.id);
+      setParaReativar(null);
+      avisos.sucesso(`${usuario.nome} voltou a ter acesso. Precisa entrar de novo com e-mail e senha.`);
+    } catch (erro) {
+      // 409 traz a explicação em `mensagem` (já ativo, login de sócio sem vínculo).
+      setErroReativar(mensagemDeErro(erro, 'Não foi possível reativar o usuário.'));
+      reagir('erroAoSalvar');
+    } finally {
+      reativandoRef.current = false;
+      setReativando(false);
+    }
+  }
+
   return (
     <pf-usuarios>
       <div className="pf-page">
         <CabecalhoPagina titulo="Usuários" subtitulo="Gerencie os usuários do sistema">
+          <Link className="pf-btn pf-btn--ghost" to="/app/permissoes">Permissões por perfil</Link>
           <button type="button" className="pf-btn pf-btn--primary" onClick={() => abrir()}>
             <Icone nome="plus" tamanho={17} />
             Novo usuário
@@ -127,67 +174,81 @@ export default function Usuarios() {
           Incluir contas desativadas
         </label>
 
-        {isMobile ? (
-          <div className="cards">
-            {usuarios.map((u) => (
-              <article key={u.id} className="pf-card card-usuario">
-                <span className="pf-avatar" style={{ background: corDoAvatar(u.nome) }}>{u.nome.charAt(0)}</span>
-                <div className="card-usuario__info">
-                  <p className="card-usuario__nome">{u.nome}{ehVoce(u) && <span className="voce">você</span>}</p>
-                  <p className="card-usuario__email">{u.email}</p>
-                  <p className="card-usuario__escopo">{resumoEscopo(u, unidades, nomeSocio)}</p>
-                </div>
-                <div className="card-usuario__acoes">
-                  <span className={`pf-badge ${CLASSE_NIVEL[u.nivel]}`}>{u.nivel}</span>
-                  {u.ativo === false && <span className="pf-badge pf-badge--gray">Desativado</span>}
-                  {u.ativo !== false && <button type="button" className="acao" onClick={() => abrir(u)} aria-label={`Editar ${u.nome}`}>Editar</button>}
-                  <HistoricoAdministrativo tipo="usuarios" id={u.id} nome={u.nome} />
-                  {u.ativo !== false && !ehVoce(u) && <button type="button" className="acao acao--danger" onClick={() => setParaExcluir(u)}>Desativar</button>}
-                </div>
-              </article>
-            ))}
-          </div>
-        ) : (
-          <div className="pf-card tabela">
-            <div className="pf-table-wrap">
-              <table className="pf-table">
-                <thead>
-                  <tr><th>Nome</th><th>E-mail</th><th>Nível de acesso</th><th>Unidades autorizadas</th><th className="actions">Ações</th></tr>
-                </thead>
-                <tbody>
-                  {usuarios.map((u) => (
-                    <tr key={u.id}>
-                      <td>
-                        <span className="celula-nome">
-                          <span className="pf-avatar" style={{ background: corDoAvatar(u.nome) }}>{u.nome.charAt(0)}</span>
-                          {u.nome}
-                          {ehVoce(u) && <span className="voce">você</span>}
-                        </span>
-                      </td>
-                      <td>{u.email}</td>
-                      <td>
-                        <span className={`pf-badge ${CLASSE_NIVEL[u.nivel]}`}>{u.nivel}</span>
-                        {u.ativo === false && <span className="pf-badge pf-badge--gray">Desativado</span>}
-                      </td>
-                      <td>{resumoEscopo(u, unidades, nomeSocio)}</td>
-                      <td className="actions">
-                        <HistoricoAdministrativo tipo="usuarios" id={u.id} nome={u.nome} />
-                        {u.ativo !== false && <button type="button" className="acao" onClick={() => abrir(u)}>Editar</button>}
-                        <button type="button" className="acao acao--danger" disabled={ehVoce(u)}
-                          title={ehVoce(u) ? 'Você não pode desativar a própria conta' : 'Desativar usuário'}
-                          onClick={() => setParaExcluir(u)}>Desativar</button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+        {/* Para onde o foco volta quando o botão que abriu um diálogo some (linha excluída, lista recarregada). */}
+        <div data-foco-retorno>
+          {isMobile ? (
+            <div className="cards">
+              {usuarios.map((u) => (
+                <article key={u.id} className="pf-card card-usuario">
+                  <span className="pf-avatar" style={{ background: corDoAvatar(u.nome) }}>{u.nome.charAt(0)}</span>
+                  <div className="card-usuario__info">
+                    <p className="card-usuario__nome">{u.nome}{ehVoce(u) && <span className="voce">você</span>}</p>
+                    <p className="card-usuario__email">{u.email}</p>
+                    <p className="card-usuario__escopo">{resumoEscopo(u, unidades, nomeSocio)}</p>
+                  </div>
+                  <div className="card-usuario__acoes">
+                    <span className={`pf-badge ${CLASSE_NIVEL[u.nivel]}`}>{u.nivel}</span>
+                    {u.ativo === false && <span className="pf-badge pf-badge--gray">Desativado</span>}
+                    {u.ativo !== false && <button type="button" className="acao" onClick={() => abrir(u)} aria-label={`Editar ${u.nome}`}>Editar</button>}
+                    <HistoricoAdministrativo tipo="usuarios" id={u.id} nome={u.nome} />
+                    {u.ativo !== false && !ehVoce(u) && (
+                      <button type="button" className="acao acao--danger" onClick={() => setParaDesativar(u)} aria-label={`Desativar ${u.nome}`}>Desativar</button>
+                    )}
+                    {u.ativo === false && (
+                      u.nivel === 'Sócio' ? <span className="card-usuario__escopo" title={SOCIO_SEM_REATIVACAO}>Crie um novo login</span> :
+                      <button type="button" className="acao" onClick={() => abrirReativacao(u)} aria-label={`Reativar ${u.nome}`}>Reativar</button>
+                    )}
+                  </div>
+                </article>
+              ))}
             </div>
-          </div>
-        )}
+          ) : (
+            <div className="pf-card tabela">
+              <div className="pf-table-wrap">
+                <table className="pf-table">
+                  <thead>
+                    <tr><th>Nome</th><th>E-mail</th><th>Nível de acesso</th><th>Unidades autorizadas</th><th className="actions">Ações</th></tr>
+                  </thead>
+                  <tbody>
+                    {usuarios.map((u) => (
+                      <tr key={u.id}>
+                        <td>
+                          <span className="celula-nome">
+                            <span className="pf-avatar" style={{ background: corDoAvatar(u.nome) }}>{u.nome.charAt(0)}</span>
+                            {u.nome}
+                            {ehVoce(u) && <span className="voce">você</span>}
+                          </span>
+                        </td>
+                        <td>{u.email}</td>
+                        <td>
+                          <span className={`pf-badge ${CLASSE_NIVEL[u.nivel]}`}>{u.nivel}</span>
+                          {u.ativo === false && <span className="pf-badge pf-badge--gray">Desativado</span>}
+                        </td>
+                        <td>{resumoEscopo(u, unidades, nomeSocio)}</td>
+                        <td className="actions">
+                          <HistoricoAdministrativo tipo="usuarios" id={u.id} nome={u.nome} />
+                          {u.ativo !== false && <button type="button" className="acao" onClick={() => abrir(u)}>Editar</button>}
+                          {u.ativo === false ? (
+                            <button type="button" className="acao" disabled={u.nivel === 'Sócio'} onClick={() => abrirReativacao(u)} aria-label={`Reativar ${u.nome}`}
+                              title={u.nivel === 'Sócio' ? SOCIO_SEM_REATIVACAO : undefined}>Reativar</button>
+                          ) : (
+                            <button type="button" className="acao acao--danger" disabled={ehVoce(u)} aria-label={`Desativar ${u.nome}`}
+                              title={ehVoce(u) ? 'Você não pode desativar a própria conta' : 'Desativar usuário'}
+                              onClick={() => setParaDesativar(u)}>Desativar</button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       {formAberto && (
-        <Modal titulo={editando ? 'Editar usuário' : 'Novo usuário'} aoFechar={() => setFormAberto(false)}>
+        <Modal titulo={editando ? 'Editar usuário' : 'Novo usuário'} aoFechar={() => { if (!salvandoRef.current) setFormAberto(false); }} sujo={formularioSujo}>
           <form className="modal-form" onSubmit={salvar} noValidate>
             <div className="pf-field">
               <label className="pf-label" htmlFor="us-nome">Nome</label>
@@ -242,16 +303,31 @@ export default function Usuarios() {
             </div>
 
             <div className="modal-form__acoes">
-              <button type="button" className="pf-btn pf-btn--ghost" onClick={() => setFormAberto(false)}>Cancelar</button>
+              <button type="button" className="pf-btn pf-btn--ghost" disabled={salvando} onClick={() => setFormAberto(false)}>Cancelar</button>
               <button type="submit" className="pf-btn pf-btn--primary" disabled={salvando}>{salvando ? 'Salvando…' : 'Salvar'}</button>
             </div>
           </form>
         </Modal>
       )}
 
-      {paraExcluir && (
-        <Confirmar mensagem={`${paraExcluir.nome} perderá o acesso ao Park Flash.`}
-          aoConfirmar={confirmarExclusao} aoCancelar={() => setParaExcluir(null)} />
+      {paraDesativar && (
+        <Confirmar titulo={`Desativar ${paraDesativar.nome}`} rotuloConfirmar="Desativar"
+          mensagem={`${paraDesativar.nome} perderá o acesso ao Park Flash. Você pode reativar depois.`}
+          aoConfirmar={confirmarDesativacao} aoCancelar={() => setParaDesativar(null)} />
+      )}
+
+      {paraReativar && (
+        <Modal titulo={`Reativar ${paraReativar.nome}`} aoFechar={() => { if (!reativandoRef.current) setParaReativar(null); }}>
+          <p>{paraReativar.nome} volta a entrar no Park Flash com o mesmo e-mail ({paraReativar.email}) e o mesmo nível de acesso.
+            Vai precisar entrar de novo com e-mail e senha.</p>
+          {erroReativar && <p className="pf-error" role="alert">{erroReativar}</p>}
+          <div className="modal-form__acoes">
+            <button type="button" className="pf-btn pf-btn--ghost" disabled={reativando} onClick={() => setParaReativar(null)}>Cancelar</button>
+            <button type="button" className="pf-btn pf-btn--primary" disabled={reativando} onClick={confirmarReativacao}>
+              {reativando ? 'Reativando…' : 'Reativar'}
+            </button>
+          </div>
+        </Modal>
       )}
     </pf-usuarios>
   );

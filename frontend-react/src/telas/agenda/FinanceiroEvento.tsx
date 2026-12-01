@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { dataBr, moeda } from '../../compartilhado/formatos';
 import { Modal } from '../../compartilhado/Modal';
 import { api, mensagemDeErro } from '../../nucleo/servicos/api';
+import { reagir } from '../../nucleo/servicos/reacoes';
 import { CampoSelecao } from '../../compartilhado/CampoSelecao';
 import './financeiro-evento.scss';
 
@@ -14,6 +15,8 @@ interface Conciliacao { fichas: Total; despesas: Total; resultado: number; itens
 export function FinanceiroEvento({ id, nome }: { id: number; nome: string }) {
   const requisicao = useRef(0);
   const aberto = useRef(false);
+  /** Barra o segundo toque em "Vincular"/"Remover vínculo" antes do novo render. */
+  const alterandoRef = useRef(false);
   const [mostrar, setMostrar] = useState(false);
   const [alterando, setAlterando] = useState(false);
   const [carregando, setCarregando] = useState(false);
@@ -68,7 +71,8 @@ export function FinanceiroEvento({ id, nome }: { id: number; nome: string }) {
   }
 
   async function alternar(item: Item) {
-    if (alterando || carregando) return;
+    if (alterandoRef.current || carregando) return;
+    alterandoRef.current = true;
     setAlterando(true);
     setErro('');
     const caminho = `${url}/${tipo}/${item.id}`;
@@ -81,7 +85,9 @@ export function FinanceiroEvento({ id, nome }: { id: number; nome: string }) {
       }
     } catch (e) {
       setErro(mensagemDeErro(e));
+      reagir('erroAoSalvar');
     } finally {
+      alterandoRef.current = false;
       setAlterando(false);
     }
   }

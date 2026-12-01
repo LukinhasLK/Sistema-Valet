@@ -1,7 +1,7 @@
 import { Ficha } from '../modelos';
 import {
   decidirBalao, gerarFalas, INTERVALO_BALAO_MS, itensDeAtencaoDasFalas, resumirMotivos, rotaPermiteFala, sequenciasNegativas, somarDias,
-  textoSaldo, ultimaFichaAntes, avisoDaData, type DadosFalas,
+  textoSaldo, ultimaFichaAntes, avisoDaData, avisoDiariasForaDoControle, type DadosFalas,
 } from './falas';
 import { diaSP, memoriaServico } from './falas-estado';
 import type { PendenciaServidor } from './pendencias';
@@ -37,11 +37,17 @@ describe('fala 1: resumo de ontem', () => {
     expect(f.humor).toBe('explicando');
     expect(f.chave).toBe('resumoOntem:2026-11-27');
   });
-  it('omite a segunda frase sem fichas para conferir e usa "pensando" se o líquido é negativo', () => {
+  it('dia ruim (líquido negativo): "Ontem fechou em …", pensando e encolhe; sem fichas para conferir, sem a segunda frase', () => {
     const f = gerarFalas(dados({ fichas: [ficha({ totalLiquido: -20 })] }), 'Gerente', AGORA).find((x) => x.numero === 1)!;
+    expect(f.texto).toMatch(/^Ontem fechou em -?R\$\s?-?20,00\.$/);
     expect(f.texto).not.toMatch(/conferir/);
     expect(f.humor).toBe('pensando');
-    expect(f.acao?.rotulo).toBe('Ver ontem');
+    expect(f.gesto).toBe('encolher');
+    expect(f.acao?.rotulo).toBe('Ver fichas');
+    const bom = gerarFalas(dados({ fichas: [ficha({ totalLiquido: 20 })] }), 'Gerente', AGORA).find((x) => x.numero === 1)!;
+    expect(bom.humor).toBe('explicando');
+    expect(bom.gesto).toBeUndefined(); // a cabeça de lado do "explicando" já é o inclinar
+    expect(bom.acao?.rotulo).toBe('Ver ontem');
   });
   it('não fala sem ficha de ontem nem antes de as pendências chegarem', () => {
     expect(gerarFalas(dados({ fichas: [ficha({ data: '2026-11-20' })] }), 'Gerente', AGORA)).toEqual([]);
@@ -162,6 +168,10 @@ describe('regras do balão', () => {
     expect(rotaPermiteFala('/app/fichas', 'Gerente', 'faixa')).toBe(true);
     expect(rotaPermiteFala('/app/fichas/nova', 'Operador', 'faixa')).toBe(false);
     expect(rotaPermiteFala('/app/fichas/3/editar', 'Gerente', 'faixa')).toBe(false);
+    // Gerente sem Dashboard começa em Fichas, e o balão vai junto.
+    const semPainel = { diasFichasPassadas: null, verValores: true, verPainelRelatorios: false, pagarManobristas: true, editarFichas: true };
+    expect(rotaPermiteFala('/app/fichas', 'Gerente', 'balao', semPainel)).toBe(true);
+    expect(rotaPermiteFala('/app/dashboard', 'Gerente', 'balao', semPainel)).toBe(false);
   });
 });
 
@@ -189,6 +199,13 @@ describe('fala 10', () => {
   });
   it('saldo negativo tem texto com o valor e convida a lançar', () => {
     expect(textoSaldo(-80)).toMatch(/^O saldo ficou -R\$\s80,00\. Se estiver certo, pode lançar\.$/);
+  });
+  it('aviso de diárias fora do controle: só antes da virada e com diária', () => {
+    const msg = 'Antes de 23/11/2026 as diárias não entram no controle de pagamentos. A ficha salva normalmente.';
+    expect(avisoDiariasForaDoControle('2026-11-20', '2026-11-23', true)).toBe(msg);
+    expect(avisoDiariasForaDoControle('2026-11-23', '2026-11-23', true)).toBeNull();
+    expect(avisoDiariasForaDoControle('2026-11-20', '2026-11-23', false)).toBeNull();
+    expect(avisoDiariasForaDoControle('2026-11-20', null, true)).toBeNull();
   });
   it('última ficha da unidade: anterior por data e turno, sem canceladas', () => {
     const fs = [

@@ -6,7 +6,8 @@ import type { Usuario } from '../../nucleo/modelos';
 import { useOnboarding } from '../../nucleo/onboarding/estado';
 import { limparAlertasDoPainel, pendenciasServico, publicarAlertasDoPainel, registrarPresenca, reiniciarChamadasParaTeste, silencioServico, usePresenca } from '../../nucleo/servicos/pendencias';
 import { salvarRascunho } from '../../nucleo/servicos/rascunho-ficha';
-import { AjudantePerdidinho } from './AjudantePerdidinho';
+import { ACENO_MS, AjudantePerdidinho, SONO_MS, SONOLENTO_MS, SURPRESA_MS } from './AjudantePerdidinho';
+import { DURACAO_REACAO_MS, encerrarReacao, reagir } from '../../nucleo/servicos/reacoes';
 import { useFalaAtiva, type Fala } from '../../nucleo/servicos/falas-estado';
 import { TEXTO_EM_DIA } from './PainelAtencao';
 import { notificacoesServico } from '../../nucleo/servicos/notificacoes';
@@ -31,10 +32,12 @@ describe('AjudantePerdidinho', () => {
     localStorage.clear();
     pendenciasServico.reiniciar();
     reiniciarChamadasParaTeste();
+    encerrarReacao(); // um "reconectou" do teste anterior (ainda montado) não vaza para este
     useOnboarding.setState({ conviteAdiado: true }); // sem o convite do tour na barra (há um teste só dele)
   });
   afterEach(() => {
-    useAuth.setState({ usuario: null, token: null });
+    useAuth.setState({ usuario: null, token: null, semConexao: false });
+    encerrarReacao();
     useFalaAtiva.setState({ ativa: null });
     useOnboarding.setState({ ativo: null, conviteAdiado: false, conviteRecolhido: false });
     usePresenca.setState({ total: 0 });
@@ -68,9 +71,16 @@ describe('AjudantePerdidinho', () => {
     await waitFor(() => expect(['surpreso', 'acenando']).toContain(humorAtual(c.container)));
     c.unmount();
     pendenciasServico.reiniciar();
+    // Erro do servidor (não de rede): nem triste (só sem conexão) nem "tudo em dia" (feliz) sem confirmar.
     apiFalsa({ '/api/pendencias': { status: 500, corpo: { erro: 'x' } } });
     const d = await montar();
-    await waitFor(() => expect(humorAtual(d.container)).toBe('triste'));
+    await waitFor(() => expect(humorAtual(d.container)).toBe('explicando'));
+    d.unmount();
+    pendenciasServico.reiniciar();
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('rede'); }));
+    const e = await montar();
+    await waitFor(() => expect(humorAtual(e.container)).toBe('triste'));
+    vi.unstubAllGlobals();
   });
 
   it('alerta de prejuízo do painel: preocupado, com subtítulo do período; some ao limpar', async () => {
@@ -353,5 +363,112 @@ describe('AjudantePerdidinho: avisos (notificações)', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /3 avisos novos$/ })).toBeTruthy());
     expect(regiao.textContent).toBe('Novo aviso: Pagamento pendente de Ana');
     expect(container.querySelector('.ajud__aviso')).not.toBeNull();
+  });
+});
+
+describe('AjudantePerdidinho: momentos, ócio e madrugada (catálogo de emoções)', () => {
+  const humorDe = (c: HTMLElement) => c.querySelector('pf-perdidinho[data-humor]')?.getAttribute('data-humor');
+  const gestoDe = (c: HTMLElement) => c.querySelector('.ajud__mascote')?.getAttribute('data-gesto');
+  beforeEach(() => {
+    localStorage.clear();
+    pendenciasServico.reiniciar();
+    reiniciarChamadasParaTeste();
+    encerrarReacao();
+    useOnboarding.setState({ conviteAdiado: true });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-11-28T15:00:00Z')); // 12h em São Paulo
+  });
+  afterEach(() => {
+    encerrarReacao();
+    vi.useRealTimers();
+    useAuth.setState({ usuario: null, token: null, semConexao: false });
+    useFalaAtiva.setState({ ativa: null });
+    useOnboarding.setState({ ativo: null, conviteAdiado: false, conviteRecolhido: false });
+  });
+
+  it('ócio (nada pendente): sonolento aos 90 s, dormindo aos 2 min; um toque acorda', async () => {
+    apiFalsa({ '/api/pendencias': { corpo: [] } });
+    const { container } = await montar(OPERADOR);
+    await waitFor(() => expect(humorDe(container)).toBe('feliz'));
+    act(() => { vi.advanceTimersByTime(SONOLENTO_MS - 1000); });
+    expect(humorDe(container)).toBe('feliz');
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(humorDe(container)).toBe('sonolento');
+    act(() => { vi.advanceTimersByTime(SONO_MS - SONOLENTO_MS); });
+    expect(humorDe(container)).toBe('dormindo');
+    fireEvent.pointerDown(document);
+    expect(humorDe(container)).toBe('feliz');
+  });
+
+  it('ócio nunca esconde pendência', async () => {
+    apiFalsa({ '/api/pendencias': { corpo: [pendencia({})] } });
+    const { container } = await montar(OPERADOR);
+    await waitFor(() => expect(humorDe(container)).toBe('apontando'));
+    act(() => { vi.advanceTimersByTime(SONO_MS + 1000); });
+    expect(humorDe(container)).toBe('apontando');
+  });
+
+  it('reação de momento: humor e gesto da situação, sem anúncio próprio, e volta ao humor de base em até 1,5 s', async () => {
+    apiFalsa({ '/api/pendencias': { corpo: [pendencia({})] } });
+    const { container } = await montar(OPERADOR);
+    await waitFor(() => expect(humorDe(container)).toBe('apontando'));
+    act(() => reagir('pagamentoConfirmado'));
+    expect(humorDe(container)).toBe('aliviado');
+    expect(gestoDe(container)).toBe('suspiro');
+    expect(container.querySelector('.ajud__anuncio')?.textContent).toBe('');
+    act(() => reagir('erroAoSalvar')); // uma emoção por vez: a nova substitui
+    expect(humorDe(container)).toBe('envergonhado');
+    expect(gestoDe(container)).toBe('encolher');
+    act(() => { vi.advanceTimersByTime(DURACAO_REACAO_MS); });
+    expect(humorDe(container)).toBe('apontando');
+  });
+
+  it('urgência nova: surpreso, depois acena, depois aponta (tudo em menos de 1,5 s)', async () => {
+    expect(SURPRESA_MS + ACENO_MS).toBeLessThanOrEqual(1500);
+    apiFalsa({ '/api/pendencias': { corpo: [pendencia({ nivel: 'URGENTE' })] } });
+    const { container } = await montar(OPERADOR);
+    await waitFor(() => expect(humorDe(container)).toBe('surpreso'));
+    act(() => { vi.advanceTimersByTime(SURPRESA_MS); });
+    expect(humorDe(container)).toBe('acenando');
+    act(() => { vi.advanceTimersByTime(ACENO_MS); });
+    expect(humorDe(container)).toBe('apontando');
+  });
+
+  it('sem conexão fica triste; ao reconectar, aliviado com suspiro e volta', async () => {
+    apiFalsa({ '/api/pendencias': { corpo: [] } });
+    const { container } = await montar(OPERADOR);
+    await waitFor(() => expect(humorDe(container)).toBe('feliz'));
+    act(() => useAuth.setState({ semConexao: true }));
+    expect(humorDe(container)).toBe('triste');
+    act(() => useAuth.setState({ semConexao: false }));
+    expect(humorDe(container)).toBe('aliviado');
+    expect(gestoDe(container)).toBe('suspiro');
+    act(() => { vi.advanceTimersByTime(DURACAO_REACAO_MS); });
+    expect(humorDe(container)).toBe('feliz');
+  });
+
+  it('fala na barra com gesto: o humor da fala e o gesto dela (no lugar do pulinho do botão)', async () => {
+    apiFalsa({ '/api/pendencias': { corpo: [] } });
+    const { container } = await montar(OPERADOR);
+    await waitFor(() => expect(humorDe(container)).toBe('feliz'));
+    act(() => useFalaAtiva.setState({ ativa: {
+      id: 'fechamentoMes', numero: 4, canais: ['balao', 'painel'], prioridade: 2, noPainel: true, humor: 'orgulhoso', gesto: 'espichar',
+      texto: 'Outubro fechou com R$ 100,00 de lucro.', chave: 'fechamentoMes:2026-10', validaAte: Date.now() + 60_000,
+    } }));
+    expect(humorDe(container)).toBe('orgulhoso');
+    await waitFor(() => expect(gestoDe(container)).toBe('espichar'));
+  });
+
+  it('madrugada (São Paulo): sonolento só com nada pendente; urgente continua à vista', async () => {
+    vi.setSystemTime(new Date('2026-11-28T05:30:00Z')); // 02h30 em São Paulo
+    apiFalsa({ '/api/pendencias': { corpo: [] } });
+    const a = await montar(OPERADOR);
+    await waitFor(() => expect(humorDe(a.container)).toBe('sonolento'));
+    a.unmount();
+    pendenciasServico.reiniciar();
+    apiFalsa({ '/api/pendencias': { corpo: [pendencia({ nivel: 'URGENTE' })] } });
+    const b = await montar(OPERADOR);
+    act(() => { vi.advanceTimersByTime(SURPRESA_MS + ACENO_MS); });
+    await waitFor(() => expect(humorDe(b.container)).toBe('apontando'));
   });
 });

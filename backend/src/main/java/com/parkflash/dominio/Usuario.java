@@ -49,6 +49,12 @@ public class Usuario {
 
     public boolean isAtivo() { return ativo; }
     public void desativar() { this.ativo = false; }
+
+    /** Volta a valer, mas sem ressuscitar tokens e links de agenda emitidos antes da desativação. */
+    public void reativar() {
+        this.ativo = true;
+        encerrarSessoes();
+    }
     public Set<Long> getUnidadeIds() { return Set.copyOf(unidadeIds); }
     public void definirUnidades(Set<Long> unidadeIds) {
         this.unidadeIds.clear();

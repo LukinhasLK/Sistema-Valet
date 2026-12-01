@@ -50,7 +50,17 @@ export interface Ficha {
   fechadoEm?: string | null;
   taxaMaquininha: number;
   manobristas: ManobristaFicha[];
-  despesasAdicionais: DespesaAdicional[];
+  /** null quando os valores estão ocultos para o perfil (o servidor pode mandar lista vazia). */
+  despesasAdicionais: DespesaAdicional[] | null;
   totalBruto: number;
   totalLiquido: number;
+  /**
+   * O servidor escondeu o dinheiro de faturamento e resultado desta ficha (perfil sem "ver valores"):
+   * dinheiro, cartão, Pix, taxas, líquido, bruto, saldo e despesas chegam null. Diárias e carros continuam.
+   */
+  valoresOcultos?: boolean;
 }
+
+/** Os campos de dinheiro desta ficha não existem para quem está vendo (nunca formatar como R$ 0,00). */
+export const valoresOcultos = (ficha: Pick<Ficha, 'valoresOcultos' | 'totalLiquido'>): boolean =>
+  !!ficha.valoresOcultos || ficha.totalLiquido == null;

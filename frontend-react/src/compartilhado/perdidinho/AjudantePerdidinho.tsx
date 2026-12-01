@@ -11,11 +11,15 @@ import { roteiroDo } from '../../nucleo/onboarding/roteiros';
 import type { HumorMascote } from '../../nucleo/onboarding/mascote';
 import { useAvisos, useNotificacoesDisponiveis } from '../../nucleo/servicos/notificacoes';
 import { useMotorDeFalas } from '../../nucleo/servicos/falas';
+import { novidadesNaoVistas, novidadesServico, useNovidadesVistas } from '../../nucleo/servicos/novidades-vistas';
+import type { Novidade } from '../../nucleo/onboarding/novidades';
 import { memoriaServico, useFalaAtiva } from '../../nucleo/servicos/falas-estado';
 import {
-  decidirAceno, humorDasPendencias, pendenciasServico, registrarAceno, resumir, silencioServico, TIPOS_PREJUIZO, usePendencias, usePresenca,
-  useSilenciado, type ItemPendencia,
+  decidirAceno, ehMadrugadaSP, humorDasPendencias, humorDoAjudante, pendenciasServico, registrarAceno, resumir, silencioServico, TIPOS_PREJUIZO,
+  usePendencias, usePresenca, useSilenciado, type ItemPendencia, type NivelGeral, type Ocio,
 } from '../../nucleo/servicos/pendencias';
+import { reagir, useReacao, type GestoReacao } from '../../nucleo/servicos/reacoes';
+import type { ReacaoPerdidinho } from './Perdidinho';
 import { BalaoCompanheiro } from './BalaoCompanheiro';
 import { ConviteNaBarra, textoDoConvite } from './ConviteNaBarra';
 import { PerdidinhoTardio } from './index';
@@ -24,10 +28,14 @@ import { useAlvoDoOlhar, type ModoOlhar } from './useAlvoDoOlhar';
 import './perdidinho.scss';
 import './ajudante.scss';
 
-/** Sem interação por este tempo, o Perdidinho feliz (nada pendente) adormece. */
+/** Sem interação (nada pendente), o Perdidinho fica sonolento aos 90 s e adormece aos 2 min. */
+export const SONOLENTO_MS = 90_000;
 export const SONO_MS = 2 * 60_000;
-/** Duração do aceno (uma vez). */
+/** Urgência nova: o susto (surpreso) e, logo depois, o aceno (uma vez). Juntos ficam abaixo de 1,5 s. */
+export const SURPRESA_MS = 400;
 export const ACENO_MS = 700;
+/** O relógio da madrugada (00h–05h em São Paulo) é conferido a cada minuto. */
+const RELOGIO_MADRUGADA_MS = 60_000;
 /** Aceno do convite de primeiro acesso: o "oi" inteiro (sobe, balança, pousa), depois volta ao humor normal. */
 export const ACENO_CONVITE_MS = 1200;
 /** Atraso do convite (igual ao `delay` do Convite do celular em TourGuiado): o aceno começa quando o convite nasce. */
@@ -59,26 +67,44 @@ function useCampoFocado(): boolean {
   return campo;
 }
 
-/** Sono: depois de 2 min sem toque, mouse ou tecla. */
-function useAdormecido(ativo: boolean): boolean {
-  const [dormindo, setDormindo] = useState(false);
+/** Ócio: sem toque, clique ou tecla, sonolento aos 90 s e dormindo aos 2 min (só com `ativo`, ou seja, nada pendente). */
+export function useOcio(ativo: boolean): Ocio {
+  const [ocio, setOcio] = useState<Ocio>(null);
   useEffect(() => {
-    if (!ativo) { setDormindo(false); return; }
-    let timer = setTimeout(() => setDormindo(true), SONO_MS);
-    const acordar = () => {
-      setDormindo(false);
-      clearTimeout(timer);
-      timer = setTimeout(() => setDormindo(true), SONO_MS);
+    if (!ativo) { setOcio(null); return undefined; }
+    let sonolento: ReturnType<typeof setTimeout>;
+    let sono: ReturnType<typeof setTimeout>;
+    const contar = () => {
+      clearTimeout(sonolento);
+      clearTimeout(sono);
+      sonolento = setTimeout(() => setOcio('sonolento'), SONOLENTO_MS);
+      sono = setTimeout(() => setOcio('dormindo'), SONO_MS);
     };
+    const acordar = () => {
+      setOcio(null);
+      contar();
+    };
+    contar();
     document.addEventListener('pointerdown', acordar, { passive: true });
     document.addEventListener('keydown', acordar, { passive: true });
     return () => {
-      clearTimeout(timer);
+      clearTimeout(sonolento);
+      clearTimeout(sono);
       document.removeEventListener('pointerdown', acordar);
       document.removeEventListener('keydown', acordar);
     };
   }, [ativo]);
-  return dormindo;
+  return ocio;
+}
+
+/** Madrugada em São Paulo (00h–05h), conferida a cada minuto. */
+function useMadrugada(): boolean {
+  const [madrugada, setMadrugada] = useState(() => ehMadrugadaSP());
+  useEffect(() => {
+    const relogio = setInterval(() => setMadrugada(ehMadrugadaSP()), RELOGIO_MADRUGADA_MS);
+    return () => clearInterval(relogio);
+  }, []);
+  return madrugada;
 }
 
 /** Cubo sem olhos: o Perdidinho "de pé", quieto, quando outro Perdidinho (tela ou tour) é quem tem olhos. */
@@ -116,7 +142,7 @@ export function FaixaDeFala() {
   const aoFechar = useCallback(() => useFalaAtiva.setState({ ativa: null }), []);
   if (!ativa) return null;
   return (
-    <BalaoCompanheiro key={`${ativa.id}:${ativa.chave}`} variante="faixa" texto={ativa.texto} reduzirMovimento={parado} humor={ativa.humor}
+    <BalaoCompanheiro key={`${ativa.id}:${ativa.chave}`} variante="faixa" texto={ativa.texto} reduzirMovimento={parado} humor={ativa.humor} gesto={ativa.gesto}
       acao={ativa.acao ? { rotulo: ativa.acao.rotulo, aoClicar: () => navegar(ativa.acao!.rota) } : undefined} aoFechar={aoFechar} />
   );
 }
@@ -130,17 +156,22 @@ interface Props {
 
 /**
  * Perdidinho ajudante: o lugar das pendências. Desktop: botão na barra superior (mascote de 32 px em alvo de 44 px), com as
- * falas e o convite do tour DENTRO da barra e a lista numa gaveta à direita; celular: botão no topo. Humor por situação (triste sem conexão, surpreso se urgente, preocupado se há prejuízo, apontando se há o que fazer, explicando, feliz), selo com o número
+ * falas e o convite do tour DENTRO da barra e a lista numa gaveta à direita; celular: botão no topo. Humor por situação (catálogo de emoções: reação de momento > fala > pendências > ócio; triste só sem conexão, surpreso só na urgência nova, preocupado com prejuízo, apontando se há o que fazer, explicando, feliz; sonolento/dormindo no ócio e de madrugada), selo com o número
  * de pendências e uma gaveta/folha "Precisa da sua atenção". No desktop o olhar acompanha onde a pessoa age (foco/clique) e
  * os olhos se fecham em campo de senha. Nunca é modal sozinho, não faz som e só acena uma vez por pendência urgente.
  */
 export function AjudantePerdidinho({ variante, aoMudarGaveta }: Props) {
   const { pathname } = useLocation();
   const usuario = useUsuario();
-  const { itens: itensServidor, carregadoEm, falhou } = usePendencias(pathname);
+  const { itens: itensServidor, carregadoEm, falhou, semConexao } = usePendencias(pathname);
   const navegar = useNavigate();
   const [aberto, setAberto] = useState(false);
-  const [acenando, setAcenando] = useState(false);
+  // Novidades ainda não vistas ao abrir (a seção "Novidades" as mostra nesta abertura; abrir já as marca como vistas) e pergunta vinda da paleta.
+  const [novidadesAbertura, setNovidadesAbertura] = useState<Novidade[]>([]);
+  const [consultaAbertura, setConsultaAbertura] = useState('');
+  const vistas = useNovidadesVistas((s) => (usuario ? s.mapa[usuario.id] : undefined));
+  // Urgência nova: um instante de susto e o aceno, depois o humor de base.
+  const [urgenciaNova, setUrgenciaNova] = useState<'surpreso' | 'acenando' | null>(null);
   const [anuncio, setAnuncio] = useState('');
   const botao = useRef<HTMLButtonElement>(null);
   const mascote = useRef<HTMLSpanElement>(null);
@@ -160,7 +191,7 @@ export function AjudantePerdidinho({ variante, aoMudarGaveta }: Props) {
   const naoLidas = avisos.total ?? 0;
   // Falas do Perdidinho (na barra no desktop, faixa no celular): só em momento livre, uma por vez.
   const bloqueadoParaFala = campoFocado || tourAtivo || conviteAberto || convitePendente || paletaAberta || aberto || comPresenca;
-  const { falas, itensAtencao } = useMotorDeFalas({ canal: barra ? 'balao' : 'faixa', pathname, bloqueado: bloqueadoParaFala });
+  const { falas, itensAtencao } = useMotorDeFalas({ canal: barra ? 'balao' : 'faixa', pathname, bloqueado: bloqueadoParaFala, painelAberto: aberto });
   const falaAtiva = useFalaAtiva((s) => s.ativa);
   const itens = useMemo(
     () => (itensAtencao.length ? [...itensServidor, ...itensAtencao].sort((a, b) => ORDEM_NIVEL[a.nivel] - ORDEM_NIVEL[b.nivel]) : itensServidor),
@@ -168,15 +199,39 @@ export function AjudantePerdidinho({ variante, aoMudarGaveta }: Props) {
   );
   const resumo = useMemo(() => resumir(itens), [itens]);
   const aoFecharFala = useCallback(() => useFalaAtiva.setState({ ativa: null }), []);
-  const dormindo = useAdormecido(resumo.nivel === 'nada' && !falhou);
+  const madrugada = useMadrugada();
+  // Humor de base das pendências (madrugada só com nada pendente; triste só sem conexão).
+  const base = humorDasPendencias(resumo, semConexao, { erro: falhou, madrugada });
+  const ocio = useOcio(base === 'feliz' || base === 'sonolento');
+  const reacaoAtiva = useReacao((s) => s.atual);
   // O convite de primeiro acesso é anunciado por este próprio Perdidinho (ele acena), no desktop e no celular.
   // No celular, enquanto a faixa mostra o Perdidinho falando, o do topo cede os olhos para ele.
   const semOlhos = comPresenca || tourAtivo || (!barra && falaAtiva !== null);
   const { olhar: alvoOlhar, senha, modo, saltos } = useAlvoDoOlhar(mascote, barra && !parado && !semOlhos);
-  const timerAceno = useRef<ReturnType<typeof setTimeout>>();
+  const timersAceno = useRef<ReturnType<typeof setTimeout>[]>([]);
   const anteriorUrgentes = useRef<number | null>(null);
 
-  useEffect(() => () => clearTimeout(timerAceno.current), []);
+  useEffect(() => () => timersAceno.current.forEach(clearTimeout), []);
+
+  // Gesto de momento do mascote (prop `reacao`): um por vez, cada pedido com chave nova (toca uma vez).
+  const [gesto, setGesto] = useState<ReacaoPerdidinho>();
+  const contaGestos = useRef(0);
+  const tocarGesto = useCallback((tipo: GestoReacao) => {
+    contaGestos.current += 1;
+    setGesto({ tipo, chave: contaGestos.current });
+  }, []);
+
+  // Reação vinda do sistema (`reagir`): o gesto dela, uma vez.
+  useEffect(() => {
+    if (reacaoAtiva?.gesto) tocarGesto(reacaoAtiva.gesto);
+  }, [reacaoAtiva, tocarGesto]);
+
+  // Conexão de volta: aliviado, com um suspiro.
+  const semConexaoAntes = useRef(semConexao);
+  useEffect(() => {
+    if (semConexaoAntes.current && !semConexao) reagir('reconectou');
+    semConexaoAntes.current = semConexao;
+  }, [semConexao]);
 
   // O layout reserva espaço para a gaveta em telas largas; ao desmontar (ou virar celular), devolve.
   const aoMudarGavetaAtual = useRef(aoMudarGaveta);
@@ -190,6 +245,7 @@ export function AjudantePerdidinho({ variante, aoMudarGaveta }: Props) {
   // Fala na barra: o mascote dá um pulinho (4 px, 180 ms) e olha para ela (à esquerda) por um instante.
   const [olhaFala, setOlhaFala] = useState(false);
   const chaveFala = barra && falaAtiva ? `${falaAtiva.id}:${falaAtiva.chave}` : null;
+  const gestoFala = barra ? falaAtiva?.gesto : undefined;
   const chamando = chaveFala !== null || (barra && conviteAberto);
   useEffect(() => {
     if (!chamando || parado || semOlhos) return;
@@ -199,6 +255,8 @@ export function AjudantePerdidinho({ variante, aoMudarGaveta }: Props) {
     const inicio = setTimeout(() => {
       setOlhaFala(true);
       fim = setTimeout(() => setOlhaFala(false), 1800);
+      // Fala com gesto próprio (espichar, encolher...): ele substitui o pulinho do botão (um gesto por vez).
+      if (gestoFala) { tocarGesto(gestoFala); return; }
       const el = botao.current;
       if (el && typeof el.animate === 'function') {
         pulo = el.animate([{ transform: 'none' }, { transform: 'translateY(-4px)', offset: 0.45 }, { transform: 'none' }], { duration: 180, easing: 'cubic-bezier(.22, 1, .36, 1)' });
@@ -210,7 +268,7 @@ export function AjudantePerdidinho({ variante, aoMudarGaveta }: Props) {
       pulo?.cancel();
       setOlhaFala(false);
     };
-  }, [chamando, chaveFala, parado, semOlhos]);
+  }, [chamando, chaveFala, gestoFala, parado, semOlhos, tocarGesto]);
 
   // Região viva ÚNICA da barra: a fala (ou o convite) é anunciada aqui, sem região própria no balão (nada de anúncio duplo).
   const primeiroNome = usuario?.nome.split(' ')[0] ?? '';
@@ -266,9 +324,13 @@ export function AjudantePerdidinho({ variante, aoMudarGaveta }: Props) {
     if (!novos.length) return;
     registrarAceno(novos);
     memoriaServico.marcarAceno(usuario.id); // o aceno entra no intervalo de 15 min dos balões
-    setAcenando(true);
-    clearTimeout(timerAceno.current);
-    timerAceno.current = setTimeout(() => setAcenando(false), ACENO_MS);
+    // Susto curto e o aceno; depois volta ao humor de base (apontando).
+    timersAceno.current.forEach(clearTimeout);
+    setUrgenciaNova('surpreso');
+    timersAceno.current = [
+      setTimeout(() => setUrgenciaNova('acenando'), SURPRESA_MS),
+      setTimeout(() => setUrgenciaNova(null), SURPRESA_MS + ACENO_MS),
+    ];
   }, [itens, carregadoEm, silenciado, campoFocado, tourAtivo, paletaAberta, aberto, pathname, parado, semOlhos, convitePendente, usuario]);
 
   // Notificação nova: um pulinho e "Novo aviso: ..." na região viva, uma vez por notificação. Não conta na cota de falas.
@@ -303,19 +365,57 @@ export function AjudantePerdidinho({ variante, aoMudarGaveta }: Props) {
     } else if (resumo.urgentes === 0) setAnuncio('');
   }, [resumo.urgentes, itens, carregadoEm]);
 
-  function abrir() {
+  // O humor do ajudante, um só: reação de momento > fala na barra > pendências > ócio (ver `humorDoAjudante`).
+  const momento: HumorMascote | null = acenoConvite ? 'acenando' : urgenciaNova ?? reacaoAtiva?.humor ?? null;
+  const emMomento = momento !== null;
+  const humor = humorDoAjudante({
+    momento, fala: barra ? falaAtiva?.humor : null, base, ocio, preocupado: resumo.preocupado,
+  });
+
+  // "Tudo em dia": ao zerar as pendências, um pulinho (uma vez). Se o humor muda para feliz nesse instante, o próprio
+  // humor já entra com o quique dele, e o pulinho não se soma a ele (um gesto por vez).
+  const humorAntes = useRef(humor);
+  const nivelAntes = useRef<NivelGeral | null>(null);
+  useEffect(() => {
+    if (!carregadoEm) return;
+    const antes = nivelAntes.current;
+    nivelAntes.current = resumo.nivel;
+    if (antes === null || antes === 'nada' || resumo.nivel !== 'nada' || emMomento) return;
+    if (humor === 'feliz' && humorAntes.current === 'feliz') tocarGesto('pulinho');
+  }, [resumo.nivel, carregadoEm, humor, emMomento, tocarGesto]);
+  useEffect(() => { humorAntes.current = humor; }, [humor]);
+
+  function abrir(consulta = '') {
+    if (usuario) {
+      const novas = novidadesNaoVistas(usuario.nivel, vistas);
+      setNovidadesAbertura(novas);
+      novidadesServico.marcarVistas(usuario.id, novas.map((n) => n.id));
+    }
+    setConsultaAbertura(consulta);
     setAberto(true);
     void pendenciasServico.atualizar(true);
   }
 
-  function fechar(devolverFoco = false) {
+  // Pedido da paleta de comandos ("Ajuda" → escolher uma pergunta): só o Perdidinho que está visível atende (os dois ficam montados).
+  const pedidoAjuda = useInterface((s) => s.pedidoAjuda);
+  const ultimoPedido = useRef(pedidoAjuda?.n ?? 0);
+  const abrirAtual = useRef(abrir);
+  abrirAtual.current = abrir;
+  useEffect(() => {
+    if (!pedidoAjuda || pedidoAjuda.n === ultimoPedido.current) return;
+    ultimoPedido.current = pedidoAjuda.n;
+    if (!botao.current || botao.current.getClientRects().length === 0) return;
+    abrirAtual.current(pedidoAjuda.consulta);
+  }, [pedidoAjuda]);
+
+  // Estável: o painel liga os ouvintes de teclado/clique com ela; recriada a cada render, eles seriam refeitos o tempo todo.
+  const fechar = useCallback((devolverFoco = false) => {
     setAberto(false);
     if (devolverFoco) requestAnimationFrame(() => botao.current?.focus({ preventScroll: true }));
-  }
+  }, []);
 
   if (!usuario) return null;
 
-  const humor: HumorMascote = acenoConvite || acenando ? 'acenando' : barra && falaAtiva ? falaAtiva.humor : resumo.nivel === 'nada' && !falhou && dormindo ? 'dormindo' : humorDasPendencias(resumo, falhou);
   const mostraNumero = resumo.contador > 0;
   const mostraAviso = avisosDisponiveis && naoLidas > 0;
   const rotuloDoBotao = mostraAviso ? `${resumo.rotulo}, ${naoLidas} ${naoLidas === 1 ? 'aviso novo' : 'avisos novos'}` : resumo.rotulo;
@@ -346,13 +446,13 @@ export function AjudantePerdidinho({ variante, aoMudarGaveta }: Props) {
             else if (aberto) fechar();
             else abrir();
           }}>
-          <span ref={mascote} className="ajud__mascote" aria-hidden="true" style={{
+          <span ref={mascote} className="ajud__mascote" aria-hidden="true" data-gesto={gesto?.tipo} style={{
             '--ajud-tamanho': `${tamanho}px`, '--perdidinho-olhar-dur': olharCss.dur, '--perdidinho-olhar-atraso': olharCss.atraso,
           } as CSSProperties}>
             {semOlhos
               ? <Silhueta tamanho={tamanho} />
               : <PerdidinhoTardio decorativo tamanho={tamanho} humor={humor} falando={false} passo={`ajudante-${humor}`} lado="centro"
-                  olhar={olhar} olhos={barra && senha ? 'fechados' : undefined} ciclos={false} reduzirMovimento={parado} />}
+                  olhar={olhar} olhos={barra && senha ? 'fechados' : undefined} ciclos={false} reduzirMovimento={parado} reacao={gesto} />}
           </span>
           {mostraNumero && (
             // A chave é o número: o selo só "brota" quando o número muda (nunca em laço).
@@ -370,7 +470,7 @@ export function AjudantePerdidinho({ variante, aoMudarGaveta }: Props) {
       {createPortal(
         <AnimatePresence>
           {aberto && (
-            <PainelAtencao key="painel" id={idPainel} variante={barra ? 'gaveta' : 'folha'} itens={itens}
+            <PainelAtencao key="painel" id={idPainel} variante={barra ? 'gaveta' : 'folha'} itens={itens} nivel={usuario.nivel} novidades={novidadesAbertura} consultaInicial={consultaAbertura}
               botao={botao} falas={falas.filter((f) => f.noPainel)} avisos={avisosDisponiveis ? avisos : null} silenciado={silenciado} temTour={temTour} comPendencia={mostraNumero}
               aoFechar={fechar}
               aoSilenciar={() => { silencioServico.silenciar(usuario.id); fechar(true); }}

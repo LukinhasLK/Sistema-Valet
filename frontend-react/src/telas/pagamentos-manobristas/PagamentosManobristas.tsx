@@ -1,3 +1,4 @@
+import { CampoArquivo, AnexoExistente } from '../../compartilhado/CampoArquivo';
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { CabecalhoPagina } from '../../compartilhado/CabecalhoPagina';
@@ -10,8 +11,11 @@ import { useIsMobile } from '../../nucleo/estado/layout';
 import { useManobristas } from '../../nucleo/estado/manobristas';
 import { useUnidades } from '../../nucleo/estado/unidades';
 import { ErroHttp, mensagemDeErro } from '../../nucleo/servicos/api';
+import { reagir } from '../../nucleo/servicos/reacoes';
+import { notificacoesServico } from '../../nucleo/servicos/notificacoes';
 import {
-  Aba, Candidato, Confirmacao, Diaria, FiltroPagamentos, Forma, Pagamento, pagamentosServico, Pendencia, Resumo, Situacao,
+  Aba, Candidato, Confirmacao, Diaria, FiltroPagamentos, Forma, MAX_DIARIAS_POR_PAGAMENTO, Pagamento, pagamentosServico, Pendencia,
+  Resumo, Situacao,
 } from '../../nucleo/servicos/pagamentos-manobristas';
 import { MESES } from '../../nucleo/servicos/periodo';
 import { Icone } from '../../compartilhado/Icone';
@@ -20,13 +24,15 @@ import { reduzido } from '../../compartilhado/movimento';
 import { PerdidinhoDiz } from '../../compartilhado/perdidinho/PerdidinhoDiz';
 import { EstadoVazio } from '../../compartilhado/EstadoVazio';
 import { CampoSelecao } from '../../compartilhado/CampoSelecao';
+import { CampoDinheiro } from '../../compartilhado/CampoDinheiro';
 import './pagamentos-manobristas.scss';
 
 const FILTRO_INICIAL: FiltroPagamentos = { inicio: '', fim: '', manobristaId: 0, unidadeId: 0, busca: '', situacao: '' };
-const ABAS: { id: Aba; nome: string }[] = [
-  { id: 'diarias', nome: 'Diárias a pagar' },
-  { id: 'conferencia', nome: 'Conferir fichas' },
-  { id: 'historico', nome: 'Histórico' },
+/** `curto`: rótulo do celular, para as três abas caberem numa linha só. */
+const ABAS: { id: Aba; nome: string; curto: string }[] = [
+  { id: 'diarias', nome: 'Diárias a pagar', curto: 'A pagar' },
+  { id: 'conferencia', nome: 'Conferir fichas', curto: 'Conferir' },
+  { id: 'historico', nome: 'Histórico', curto: 'Histórico' },
 ];
 const FORMAS: Record<Forma, string> = { PIX: 'Pix', DINHEIRO: 'Dinheiro', TRANSFERENCIA: 'Transferência bancária', OUTRA: 'Outra' };
 const OPCOES_FORMA = Object.keys(FORMAS) as Forma[];
@@ -41,7 +47,8 @@ const HOJE = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' })
 type Dialogo =
   | { tipo: 'conferencia'; candidato: Candidato }
   | { tipo: 'pix'; id: number; nome: string }
-  | { tipo: 'pagamento'; diarias: Diaria[] }
+  /** `restantes`: diárias com saldo que ficaram de fora pelo limite de 100 por pagamento. */
+  | { tipo: 'pagamento'; diarias: Diaria[]; restantes?: number }
   | { tipo: 'historico' | 'estorno'; pagamento: Pagamento }
   | { tipo: 'anular'; diaria: Diaria };
 
@@ -51,6 +58,9 @@ function decimal(entrada: string): string | null {
   const valor = entrada.trim().replace(',', '.');
   return /^\d{1,14}(\.\d{1,2})?$/.test(valor) && Number(valor) > 0 ? valor : null;
 }
+/** Quantos filtros aplicados diferem do padrão (mostrado no botão "Filtros" do celular). */
+export const contarFiltros = (f: FiltroPagamentos) =>
+  [f.busca.trim(), f.manobristaId, f.unidadeId, f.inicio, f.fim, f.situacao].filter(Boolean).length;
 const classeSituacaoPagamento = (p: Pagamento) => `pf-badge ${p.estornadoEm ? 'pf-badge--gray' : 'pf-badge--green'}`;
 
 export default function PagamentosManobristas() {
@@ -81,6 +91,9 @@ export default function PagamentosManobristas() {
   }));
   /** Campos do formulário de filtros (só valem ao aplicar). */
   const [filtro, setFiltro] = useState<FiltroPagamentos>(filtroAtual);
+  /** No celular os filtros ficam recolhidos atrás do botão "Filtros". */
+  const [filtrosAbertos, setFiltrosAbertos] = useState(false);
+  const filtrosAtivos = contarFiltros(filtroAtual);
   const [valor, setValor] = useState('');
   const [dataPagamento, setDataPagamento] = useState(HOJE);
   const [forma, setForma] = useState<Forma>('PIX');
@@ -89,6 +102,8 @@ export default function PagamentosManobristas() {
   const [dataMinima, setDataMinima] = useState('');
   const requisicao = useRef(0);
   const ocupadoRef = useRef(false);
+  /** Manobrista cujas diárias pendentes estão sendo buscadas (botão "Pagar" de "Quem falta pagar"). */
+  const [buscandoPessoa, setBuscandoPessoa] = useState<number | null>(null);
 
   const nomeFiltrado = manobristas.find((m) => m.id === filtroAtual.manobristaId)?.nome;
 
@@ -151,6 +166,7 @@ export default function PagamentosManobristas() {
   }
 
   function aplicar(novoFiltro: FiltroPagamentos = filtro, novaAba: Aba = aba) {
+    setFiltrosAbertos(false);
     setFiltro(novoFiltro);
     setFiltroAtual({ ...novoFiltro });
     setSelecao([]);
@@ -188,6 +204,7 @@ export default function PagamentosManobristas() {
       await acao();
     } catch (e) {
       setErroDialogo(mensagemDeErro(e));
+      reagir('erroAoSalvar');
     } finally {
       ocupadoRef.current = false;
       setOcupado(false);
@@ -230,7 +247,8 @@ export default function PagamentosManobristas() {
   }
 
   function abrirConferencia(candidato: Candidato) {
-    setValor(candidato.custo.toFixed(2).replace('.', ','));
+    // Decimal com ponto, como o CampoDinheiro entrega (o envio ao servidor continua "50.00").
+    setValor(candidato.custo.toFixed(2));
     abrir({ tipo: 'conferencia', candidato });
   }
 
@@ -246,7 +264,7 @@ export default function PagamentosManobristas() {
     });
   }
 
-  function abrirPagamento(lista: Diaria[] = selecao) {
+  function abrirPagamento(lista: Diaria[] = selecao, restantes = 0) {
     if (!lista.length) return;
     setTentativa(null);
     setArquivo(null);
@@ -254,27 +272,46 @@ export default function PagamentosManobristas() {
     setValor('');
     setDataPagamento(HOJE);
     setDataMinima(lista.reduce((maior, d) => (d.data > maior ? d.data : maior), ''));
-    abrir({ tipo: 'pagamento', diarias: lista });
+    abrir({ tipo: 'pagamento', diarias: lista, restantes });
   }
 
-  /** Atalho de "Quem falta pagar": seleciona as diárias pendentes listadas da pessoa e abre a revisão. */
-  const pendentesDe = (manobristaId: number) => diarias.filter((d) => d.manobristaId === manobristaId && d.saldo > 0).slice(0, 100);
-  function pagarPessoa(manobristaId: number) {
-    const lista = pendentesDe(manobristaId);
-    setSelecao(lista);
-    abrirPagamento(lista);
-  }
-
-  function anexar(input: HTMLInputElement) {
-    setErroDialogo('');
-    const escolhido = input.files?.[0] ?? null;
-    if (escolhido && (escolhido.size > 2 * 1024 * 1024 || !escolhido.name.toLowerCase().endsWith('.pdf'))) {
-      setArquivo(null);
-      input.value = '';
-      setErroDialogo('Escolha um PDF de até 2 MB.');
-      return;
+  /**
+   * Atalho de "Quem falta pagar": busca no servidor TODAS as diárias com saldo da pessoa (não só as da página
+   * na tela), seleciona e abre a revisão. Acima de 100, paga as mais antigas e avisa quantas ficam para depois.
+   */
+  async function pagarPessoa(manobristaId: number) {
+    if (ocupadoRef.current) return;
+    ocupadoRef.current = true;
+    setOcupado(true);
+    setBuscandoPessoa(manobristaId);
+    try {
+      const todas = await pagamentosServico.pendentesDoManobrista(filtroAtual, manobristaId);
+      if (!todas.length) {
+        avisos.sucesso('Não há mais diárias a pagar para esta pessoa.');
+        void carregar();
+        return;
+      }
+      const lista = todas.slice(0, MAX_DIARIAS_POR_PAGAMENTO);
+      setSelecao(lista);
+      abrirPagamento(lista, todas.length - lista.length);
+    } catch (e) {
+      avisos.erro(e, 'Não foi possível buscar as diárias desta pessoa.');
+    } finally {
+      ocupadoRef.current = false;
+      setOcupado(false);
+      setBuscandoPessoa(null);
     }
-    setArquivo(escolhido);
+  }
+
+  /**
+   * Fichas cujas diárias ficaram todas pagas: o aviso "diária aguardando pagamento" delas sai da gaveta.
+   * Só quando o servidor confirma que não sobrou saldo naquela ficha (de nenhum manobrista); na dúvida, não mexe.
+   */
+  async function resolverAvisosDasFichas(pagamento: Pagamento) {
+    try {
+      const quitadas = await pagamentosServico.fichasQuitadas(pagamento.itens);
+      await Promise.all(quitadas.map((fichaId) => notificacoesServico.resolver('FICHA', fichaId, ['PAGAMENTO_PENDENTE'])));
+    } catch { /* sem confirmação: os avisos continuam e somem na próxima leitura */ }
   }
 
   async function confirmarPagamento(evento: FormEvent, lista: Diaria[]) {
@@ -298,8 +335,11 @@ export default function PagamentosManobristas() {
       abrirHistorico(pagamento);
       setSelecao([]);
       avisos.sucesso('Pagamento registrado.');
+      reagir('pagamentoConfirmado');
+      void resolverAvisosDasFichas(pagamento);
       await carregar();
     } catch (e) {
+      reagir('erroAoSalvar');
       if (!(e instanceof ErroHttp) || e.status === 0 || e.status >= 500) {
         // Sem resposta confiável: guarda o envio para reenviar o mesmo registro.
         setTentativa(envio);
@@ -359,7 +399,20 @@ export default function PagamentosManobristas() {
     });
   }
 
+  function ver(pagamento: Pagamento) {
+    void executar(async () => {
+      const url = URL.createObjectURL(await pagamentosServico.comprovante(pagamento.id));
+      window.open(url, '_blank', 'noopener');
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    });
+  }
+
   const fechar = () => { if (!ocupadoRef.current) setDialogo(null); };
+  /** Algo foi digitado no diálogo aberto (para perguntar antes de descartar). */
+  const formularioSujo = dialogo?.tipo === 'conferencia' ? valor === '' || Number(valor) !== dialogo.candidato.custo
+    : dialogo?.tipo === 'pagamento' ? dataPagamento !== HOJE || forma !== 'PIX' || arquivo !== null
+      : dialogo?.tipo === 'anular' || dialogo?.tipo === 'estorno' ? !!motivo.trim()
+        : false;
   const alterarFiltro = (mudanca: Partial<FiltroPagamentos>) => setFiltro((f) => ({ ...f, ...mudanca }));
 
   const acoesDiaria = (d: Diaria) => (
@@ -378,6 +431,16 @@ export default function PagamentosManobristas() {
   const rotuloSelecao = (d: Diaria) => `Selecionar diária de ${d.manobrista} em ${dataBr(d.data)}, ficha ${d.fichaId}`;
   const badgeSituacao = (s: Situacao) => <span className={`pf-badge pf-badge--${SITUACOES[s].cor}`}>{SITUACOES[s].nome}</span>;
 
+  /** Resumo em números: no celular vem depois de "Quem falta pagar", que é o que a pessoa procura primeiro. */
+  const kpis = resumo && (
+    <div className="pf-grid-kpi kpis" aria-label="Resumo financeiro">
+      <CartaoKpi rotulo="Total a pagar" icone="relogio" valor={moeda(resumo.aPagar)} numero={resumo.aPagar} formato={moeda} tom="accent" dica="Por data de trabalho" />
+      <CartaoKpi rotulo="Total pago" icone="sucesso" valor={moeda(resumo.pago)} numero={resumo.pago} formato={moeda} tom="success" dica="Por data de pagamento" />
+      <CartaoKpi rotulo="Manobristas pendentes" icone="manobristas" valor={numero(resumo.manobristasPendentes)} numero={resumo.manobristasPendentes} formato={numero} />
+      <CartaoKpi rotulo="Pagamentos realizados" icone="pagamentos" valor={numero(resumo.pagamentos)} numero={resumo.pagamentos} formato={numero} />
+    </div>
+  );
+
   return (
     <pf-pagamentos-manobristas>
       <div className="pf-page pagamentos">
@@ -388,11 +451,23 @@ export default function PagamentosManobristas() {
         <nav className="abas" aria-label="Áreas de pagamentos">
           {ABAS.map((item) => (
             <button key={item.id} type="button" className={`pf-btn ${aba === item.id ? 'pf-btn--dark' : 'pf-btn--ghost'}`}
-              aria-pressed={aba === item.id} onClick={() => trocarAba(item.id)}>{item.nome}</button>
+              aria-pressed={aba === item.id} onClick={() => trocarAba(item.id)}>{mobile ? item.curto : item.nome}</button>
           ))}
         </nav>
 
-        <form className="pf-card filtros" onSubmit={(e) => { e.preventDefault(); aplicar(); }} aria-label="Filtros de pagamentos">
+        {mobile && (
+          <div className="filtros-recolhidos">
+            <button type="button" className="pf-btn pf-btn--ghost" aria-expanded={filtrosAbertos} aria-controls="pg-filtros"
+              onClick={() => setFiltrosAbertos((aberto) => !aberto)}>
+              <Icone nome="filtro" tamanho={16} />Filtros
+              {filtrosAtivos > 0 && <span className="contagem" aria-label={`${filtrosAtivos} ${filtrosAtivos === 1 ? 'ativo' : 'ativos'}`}>{filtrosAtivos}</span>}
+            </button>
+            {filtrosAtivos > 0 && <button type="button" className="pf-link-btn" onClick={limparFiltros}>Limpar filtros</button>}
+          </div>
+        )}
+
+        {(!mobile || filtrosAbertos) && (
+        <form id="pg-filtros" className="pf-card filtros" onSubmit={(e) => { e.preventDefault(); aplicar(); }} aria-label="Filtros de pagamentos">
           <div className="pf-field busca">
             <label htmlFor="pg-busca" className="pf-label">Buscar pelo nome</label>
             <input id="pg-busca" name="busca" type="search" className="pf-input" maxLength={100} value={filtro.busca} onChange={(e) => alterarFiltro({ busca: e.target.value })} />
@@ -411,11 +486,11 @@ export default function PagamentosManobristas() {
               {unidades.map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}
             </CampoSelecao>
           </div>
-          <div className="pf-field">
+          <div className="pf-field data">
             <label htmlFor="pg-inicio" className="pf-label">Início</label>
             <Calendario><input id="pg-inicio" name="inicio" type="date" className="pf-input" value={filtro.inicio} onChange={(e) => alterarFiltro({ inicio: e.target.value })} /></Calendario>
           </div>
-          <div className="pf-field">
+          <div className="pf-field data">
             <label htmlFor="pg-fim" className="pf-label">Fim</label>
             <Calendario><input id="pg-fim" name="fim" type="date" className="pf-input" min={filtro.inicio} value={filtro.fim} onChange={(e) => alterarFiltro({ fim: e.target.value })} /></Calendario>
           </div>
@@ -435,6 +510,7 @@ export default function PagamentosManobristas() {
             <button type="button" className="pf-btn pf-btn--ghost" onClick={limparFiltros}>Limpar</button>
           </div>
         </form>
+        )}
 
         {nomeFiltrado && (
           <div className="contexto acoes">
@@ -444,7 +520,8 @@ export default function PagamentosManobristas() {
           </div>
         )}
 
-        <section aria-label="Resultados de pagamentos" aria-busy={carregando}>
+        {/* data-foco-retorno: o foco volta para cá quando o botão que abriu um diálogo some (lista recarregada). */}
+        <section aria-label="Resultados de pagamentos" aria-busy={carregando} data-foco-retorno>
           {carregando ? (
             <div className="pf-card estado" role="status">Carregando pagamentos…</div>
           ) : erro ? (
@@ -456,14 +533,7 @@ export default function PagamentosManobristas() {
             <>
               {aba === 'diarias' && (
                 <>
-                  {resumo && (
-                    <div className="pf-grid-kpi kpis" aria-label="Resumo financeiro">
-                      <CartaoKpi rotulo="Total a pagar" icone="relogio" valor={moeda(resumo.aPagar)} numero={resumo.aPagar} formato={moeda} tom="accent" dica="Por data de trabalho" />
-                      <CartaoKpi rotulo="Total pago" icone="sucesso" valor={moeda(resumo.pago)} numero={resumo.pago} formato={moeda} tom="success" dica="Por data de pagamento" />
-                      <CartaoKpi rotulo="Manobristas pendentes" icone="manobristas" valor={numero(resumo.manobristasPendentes)} numero={resumo.manobristasPendentes} formato={numero} />
-                      <CartaoKpi rotulo="Pagamentos realizados" icone="pagamentos" valor={numero(resumo.pagamentos)} numero={resumo.pagamentos} formato={numero} />
-                    </div>
-                  )}
+                  {!mobile && kpis}
                   <section className="pf-card saldos-pessoa" aria-label="Saldo a receber por manobrista" data-tour="pagamentos">
                     <header className="pf-card__head">
                       <h2 className="pf-card__title">Quem falta pagar</h2>
@@ -477,10 +547,10 @@ export default function PagamentosManobristas() {
                             <span className="pessoa__acoes">
                               <button type="button" className="pf-btn pf-btn--ghost pf-btn--sm" onClick={() => abrir({ tipo: 'pix', id: p.id, nome: p.nome })}
                                 aria-label={`Chave Pix de ${p.nome}`}><Icone nome="pix" tamanho={15} />Chave Pix</button>
-                              {pendentesDe(p.id).length > 0 && (
-                                <button type="button" className="pf-btn pf-btn--primary pf-btn--sm" onClick={() => pagarPessoa(p.id)}
-                                  aria-label={`Pagar ${p.nome}: revisar e confirmar pagamento`}><Icone nome="pagamentos" tamanho={15} />Pagar</button>
-                              )}
+                              <button type="button" className="pf-btn pf-btn--primary pf-btn--sm" disabled={ocupado} onClick={() => pagarPessoa(p.id)}
+                                aria-label={`Pagar ${p.nome}: revisar e confirmar pagamento`} aria-busy={buscandoPessoa === p.id || undefined}>
+                                <Icone nome="pagamentos" tamanho={15} />{buscandoPessoa === p.id ? 'Buscando…' : 'Pagar'}
+                              </button>
                             </span>
                           </div>
                           {p.unidades.map((u) => (
@@ -495,6 +565,7 @@ export default function PagamentosManobristas() {
                       )) : <div className="tudo-pago" role="status"><PerdidinhoDiz humor="feliz" tamanho={48} reduzirMovimento={reduzido()} titulo="Nenhuma diária a pagar" texto="As diárias reconhecidas já foram todas pagas." /></div>}
                     </div>
                   </section>
+                  {mobile && kpis}
                   <div className="pf-card selecao">
                     {selecao.length ? (
                       <>
@@ -687,16 +758,12 @@ export default function PagamentosManobristas() {
       )}
 
       {dialogo?.tipo === 'conferencia' && (
-        <Modal titulo="Reconhecer diária" aoFechar={fechar}>
+        <Modal titulo="Reconhecer diária" aoFechar={fechar} sujo={formularioSujo}>
           <form className="dialogo" onSubmit={(e) => reconhecer(e, dialogo.candidato)}>
             <p><strong>{dialogo.candidato.manobrista}</strong><br />
               {dialogo.candidato.unidade} · {dataBr(dialogo.candidato.data)} · Ficha #{dialogo.candidato.fichaId}</p>
             <p>Custo registrado na ficha <strong>{moeda(dialogo.candidato.custo)}</strong></p>
-            <div className="pf-field">
-              <label className="pf-label" htmlFor="valor-devido">Valor devido (R$)</label>
-              <input id="valor-devido" name="valor" className="pf-input" type="text" inputMode="decimal" maxLength={13}
-                value={valor} onChange={(e) => setValor(e.target.value)} disabled={ocupado} required />
-            </div>
+            <CampoDinheiro id="valor-devido" name="valor" rotulo="Valor devido" valor={valor} aoMudar={setValor} desabilitado={ocupado} />
             <p className="muted">Ao confirmar, a diária passa a compor o saldo a pagar.</p>
             {erroDialogo && <p className="pf-error" role="alert">{erroDialogo}</p>}
             <div className="acoes fim">
@@ -708,7 +775,7 @@ export default function PagamentosManobristas() {
       )}
 
       {dialogo?.tipo === 'pagamento' && (
-        <Modal titulo="Registrar pagamento" aoFechar={fechar}>
+        <Modal titulo="Registrar pagamento" aoFechar={fechar} sujo={formularioSujo}>
           <form className="dialogo" onSubmit={(e) => confirmarPagamento(e, dialogo.diarias)}>
             <p><strong>{dialogo.diarias[0].manobrista}</strong></p>
             <ul className="itens" aria-label="Diárias selecionadas">
@@ -717,6 +784,12 @@ export default function PagamentosManobristas() {
               ))}
             </ul>
             <div className="total"><span>Total a pagar</span><strong>{moeda(totalCentavos(dialogo.diarias) / 100)}</strong></div>
+            {!!dialogo.restantes && (
+              <p className="orientacao" role="status">
+                Cada pagamento aceita até {MAX_DIARIAS_POR_PAGAMENTO} diárias. Este inclui as {dialogo.diarias.length} mais antigas;
+                {' '}{dialogo.restantes === 1 ? 'a outra diária fica' : `as outras ${dialogo.restantes} ficam`} para o próximo pagamento.
+              </p>
+            )}
             {forma === 'PIX' && <PixManobrista manobristaId={dialogo.diarias[0].manobristaId} />}
             <details>
               <summary>Data, forma de pagamento e comprovante</summary>
@@ -734,10 +807,8 @@ export default function PagamentosManobristas() {
                     </CampoSelecao>
                   </div>
                 </div>
-                <div className="pf-field">
-                  <label className="pf-label" htmlFor="arquivo-pg">Comprovante opcional (PDF, até 2 MB)</label>
-                  <input className="pf-input arquivo" id="arquivo-pg" type="file" accept="application/pdf,.pdf" onChange={(e) => anexar(e.target)} />
-                </div>
+                <CampoArquivo id="arquivo-pg" rotulo="Comprovante (opcional)" arquivo={arquivo} aoMudar={(a) => { setErroDialogo(''); setArquivo(a); if (a) reagir('comprovanteAnexado'); }}
+                  tipos={{ extensoes: ['pdf'], mimes: ['application/pdf'] }} tamanhoMaximoMb={2} descricaoTipos="PDF" desabilitado={ocupado || tentativa !== null} />
               </fieldset>
             </details>
             <p className="muted">Pagamento em {dataBr(dataPagamento)} por {FORMAS[forma]}.</p>
@@ -772,9 +843,9 @@ export default function PagamentosManobristas() {
                   <p>{p.motivoEstorno}</p>
                 </div>
               )}
+              {p.temComprovante && <AnexoExistente nome={`comprovante-${p.id}.pdf`} detalhe="PDF" desabilitado={ocupado} aoVer={() => ver(p)} aoBaixar={() => baixar(p)} />}
               {erroDialogo && <p className="pf-error" role="alert">{erroDialogo}</p>}
               <div className="acoes">
-                {p.temComprovante && <button type="button" className="pf-btn pf-btn--ghost" disabled={ocupado} onClick={() => baixar(p)}>Baixar comprovante</button>}
                 <button type="button" className="pf-btn pf-btn--ghost" disabled={ocupado} onClick={() => verHistoricoDoManobrista(p.manobristaId)}>Histórico do manobrista</button>
                 {!p.estornadoEm && <button type="button" className="pf-btn pf-btn--ghost perigo" disabled={ocupado} onClick={() => abrirEstorno(p)}>Estornar registro</button>}
               </div>
@@ -784,7 +855,7 @@ export default function PagamentosManobristas() {
       })()}
 
       {dialogo?.tipo === 'anular' && (
-        <Modal titulo="Anular diária" aoFechar={fechar}>
+        <Modal titulo="Anular diária" aoFechar={fechar} sujo={formularioSujo}>
           <form className="dialogo" onSubmit={(e) => anular(e, dialogo.diaria)}>
             <p><strong>{dialogo.diaria.manobrista}</strong> · {dialogo.diaria.unidade} · {dataBr(dialogo.diaria.data)} · {moeda(dialogo.diaria.devido)}</p>
             <p className="orientacao">Use quando o valor foi lançado errado. A diária sai do saldo a pagar e fica registrada com o motivo.
@@ -804,7 +875,7 @@ export default function PagamentosManobristas() {
       )}
 
       {dialogo?.tipo === 'estorno' && (
-        <Modal titulo="Estornar pagamento" aoFechar={fechar}>
+        <Modal titulo="Estornar pagamento" aoFechar={fechar} sujo={formularioSujo}>
           <form className="dialogo" onSubmit={(e) => estornar(e, dialogo.pagamento)}>
             <p>Pagamento #{dialogo.pagamento.id} · <strong>{dialogo.pagamento.manobrista}</strong> · {moeda(dialogo.pagamento.valor)}</p>
             <p className="orientacao">As diárias voltarão ao saldo a pagar e o registro original ficará no histórico. Qualquer devolução de dinheiro deve ser feita externamente.</p>

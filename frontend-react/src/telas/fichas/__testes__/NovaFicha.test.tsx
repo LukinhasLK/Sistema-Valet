@@ -1,0 +1,211 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useAuth } from '../../../nucleo/estado/auth';
+import { avisos } from '../../../nucleo/estado/aviso';
+import { fichasServico, useFichas } from '../../../nucleo/estado/fichas';
+import { useManobristas } from '../../../nucleo/estado/manobristas';
+import { useUnidades } from '../../../nucleo/estado/unidades';
+import type { Ficha, NivelAcesso } from '../../../nucleo/modelos';
+import NovaFicha, { TEXTO_PAGO_DATA_FUTURA } from '../NovaFicha';
+
+// O Perdidinho de verdade (GSAP) não interessa aqui.
+vi.mock('../../../compartilhado/perdidinho/index', () => ({ PerdidinhoTardio: () => null }));
+
+function entrar(nivel: NivelAcesso) {
+  useAuth.setState({ usuario: { id: 9, nome: 'Ana', email: 'a@x.com', nivel }, token: 't' });
+}
+
+function abrir() {
+  return render(
+    <MemoryRouter initialEntries={['/app/fichas/nova']}>
+      <Routes>
+        <Route path="/app/fichas/nova" element={<NovaFicha />} />
+        <Route path="/app/fichas" element={<p>Lista de fichas</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+/** Preenche o mínimo para lançar: unidade, tickets e o manobrista da primeira linha. */
+function preencher() {
+  fireEvent.click(screen.getByRole('button', { name: /^Unidade / }));
+  fireEvent.click(screen.getByRole('option', { name: 'Centro' }));
+  fireEvent.change(screen.getByLabelText('Ticket inicial'), { target: { value: '1' } });
+  fireEvent.change(screen.getByLabelText('Ticket final'), { target: { value: '11' } });
+  fireEvent.click(screen.getByRole('button', { name: /^Manobrista / }));
+  fireEvent.click(screen.getByRole('option', { name: 'Zé' }));
+}
+
+const matchMediaOriginal = window.matchMedia;
+
+beforeEach(() => {
+  // Desktop: todas as seções à vista e o botão "Lançar Ficha" no resumo.
+  window.matchMedia = ((consulta: string) => ({
+    matches: consulta === '(min-width: 768px)', media: consulta, onchange: null,
+    addEventListener: () => undefined, removeEventListener: () => undefined,
+    addListener: () => undefined, removeListener: () => undefined, dispatchEvent: () => false,
+  })) as typeof window.matchMedia;
+  localStorage.clear();
+  vi.spyOn(fichasServico, 'inicioControleDiarias').mockResolvedValue(null);
+  useUnidades.setState({ unidades: [{ id: 1, nome: 'Centro', endereco: 'Rua A' }] });
+  useManobristas.setState({ manobristas: [{ id: 5, nome: 'Zé', telefone: '', cpf: '' }] } as never);
+  useFichas.setState({ fichas: [] });
+});
+afterEach(() => {
+  window.matchMedia = matchMediaOriginal;
+  vi.restoreAllMocks();
+  useAuth.setState({ usuario: null, token: null });
+  useUnidades.setState({ unidades: [] });
+});
+
+describe('NovaFicha', () => {
+  it('perfil sem "ver valores": digita os recebimentos, mas a prévia de totais e saldo fica escondida', async () => {
+    useAuth.setState({
+      usuario: {
+        id: 9, nome: 'Ana', email: 'a@x.com', nivel: 'Operador',
+        permissoes: { diasFichasPassadas: null, verValores: false, verPainelRelatorios: false, pagarManobristas: false, editarFichas: false },
+      },
+      token: 't',
+    });
+    const adicionar = vi.spyOn(fichasServico, 'adicionar').mockResolvedValue({ id: 1 } as Ficha);
+    abrir();
+    preencher();
+    fireEvent.change(screen.getByLabelText('Valor em Dinheiro (R$)'), { target: { value: '300' } });
+    expect(screen.getByLabelText('Valor em Cartão (R$)')).toBeTruthy();
+    expect(screen.getByLabelText('Valor em Pix (R$)')).toBeTruthy();
+    expect(screen.queryByText('= Saldo final')).toBeNull();
+    expect(screen.queryByText('Total Dinheiro')).toBeNull();
+    expect(screen.queryByLabelText('Valor líquido cartão')).toBeNull();
+    expect(screen.getByText(/Os totais e o saldo ficam com a gestão/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Lançar Ficha' }));
+    await waitFor(() => expect(adicionar).toHaveBeenCalledTimes(1));
+    expect(adicionar.mock.calls[0][0].valorDinheiro).toBe(300);
+  });
+
+  it('gerente com valores liberados continua vendo o resumo e o saldo', () => {
+    entrar('Gerente');
+    abrir();
+    expect(screen.getByText('= Saldo final')).toBeTruthy();
+  });
+
+  it('gerente sem "pagar manobristas" não marca diária como paga na ficha (como o operador)', async () => {
+    useAuth.setState({
+      usuario: {
+        id: 9, nome: 'Ana', email: 'a@x.com', nivel: 'Gerente',
+        permissoes: { diasFichasPassadas: null, verValores: true, verPainelRelatorios: true, pagarManobristas: false, editarFichas: true },
+      },
+      token: 't',
+    });
+    const adicionar = vi.spyOn(fichasServico, 'adicionar').mockResolvedValue({ id: 1 } as Ficha);
+    abrir();
+    preencher();
+    expect(screen.queryByText('Situação do pagamento')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Lançar Ficha' }));
+    await waitFor(() => expect(adicionar).toHaveBeenCalledTimes(1));
+    expect(adicionar.mock.calls[0][0].manobristas[0]).toEqual({ manobristaId: 5, diaria: 80, modalidade: 'DIARIA_FIXA' });
+  });
+
+  it('operador: a situação do pagamento já vem "para conferência" e o campo não aparece', async () => {
+    entrar('Operador');
+    const adicionar = vi.spyOn(fichasServico, 'adicionar').mockResolvedValue({ id: 1 } as Ficha);
+    abrir();
+    preencher();
+    expect(screen.queryByText('Situação do pagamento')).toBeNull();
+    expect(screen.getByText(/O pagamento fica para a conferência do gerente/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Lançar Ficha' }));
+    await waitFor(() => expect(adicionar).toHaveBeenCalledTimes(1));
+    const linha = adicionar.mock.calls[0][0].manobristas[0];
+    expect(linha).toEqual({ manobristaId: 5, diaria: 80, modalidade: 'DIARIA_FIXA' });
+  });
+
+  it('gerente vê a situação do pagamento para escolher', () => {
+    entrar('Gerente');
+    abrir();
+    expect(screen.getByText('Situação do pagamento')).toBeTruthy();
+  });
+
+  it('dinheiro: aceita "1.500,50" e envia o número de sempre; ficha nova não mostra aviso duplicado', async () => {
+    entrar('Gerente');
+    const sucesso = vi.spyOn(avisos, 'sucesso');
+    const adicionar = vi.spyOn(fichasServico, 'adicionar').mockResolvedValue({ id: 1 } as Ficha);
+    abrir();
+    preencher();
+    fireEvent.click(within(document.querySelector<HTMLElement>('.linha__pagamento')!).getByRole('button'));
+    fireEvent.click(screen.getByRole('option', { name: 'Deixar para conferência' }));
+    fireEvent.change(screen.getByLabelText('Valor em Dinheiro (R$)'), { target: { value: '1.500,50' } });
+    fireEvent.change(screen.getByLabelText('Custo informado (R$)'), { target: { value: '120' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lançar Ficha' }));
+    await waitFor(() => expect(adicionar).toHaveBeenCalledTimes(1));
+    const dados = adicionar.mock.calls[0][0];
+    expect(dados.valorDinheiro).toBe(1500.5);
+    expect(dados.manobristas[0].diaria).toBe(120);
+    await screen.findByText('Lista de fichas');
+    expect(sucesso).not.toHaveBeenCalled(); // o retorno é o recado do Perdidinho em Fichas
+  });
+
+  it('trava enquanto salva: dois toques em "Lançar" salvam uma vez só e o botão diz "Salvando…"', async () => {
+    entrar('Operador');
+    let terminar: (f: Ficha) => void = () => undefined;
+    const adicionar = vi.spyOn(fichasServico, 'adicionar').mockImplementation(() => new Promise((ok) => { terminar = ok; }));
+    abrir();
+    preencher();
+    const botao = screen.getByRole('button', { name: 'Lançar Ficha' });
+    fireEvent.click(botao);
+    fireEvent.click(botao);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Salvando…' })).toHaveProperty('disabled', true));
+    expect(adicionar).toHaveBeenCalledTimes(1);
+    await act(async () => terminar({ id: 1 } as Ficha));
+  });
+
+  it('com campos faltando, a fala aparece DEPOIS do botão (não muda a posição dele)', async () => {
+    entrar('Gerente');
+    abrir();
+    const botao = screen.getByRole('button', { name: 'Lançar Ficha' });
+    fireEvent.click(botao);
+    const resumo = botao.closest('.resumo__card')!;
+    await waitFor(() => expect(resumo.querySelector('pf-perdidinho-diz')).toBeTruthy());
+    const fala = resumo.querySelector('pf-perdidinho-diz')!;
+    expect(botao.compareDocumentPosition(fala) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('sem unidade liberada, explica já na abertura', () => {
+    entrar('Gerente');
+    useUnidades.setState({ unidades: [] });
+    abrir();
+    expect(screen.getByRole('alert').textContent).toContain('Você ainda não tem unidade liberada. Peça ao dono para liberar em Usuários.');
+    expect(screen.getByRole('button', { name: 'Lançar Ficha' })).toHaveProperty('disabled', true);
+  });
+
+  it('o aviso de rascunho salvo fica numa área reservada no cabeçalho (sempre presente)', () => {
+    entrar('Gerente');
+    abrir();
+    const status = within(document.querySelector('pf-page-header')!).getByRole('status');
+    expect(status.classList.contains('rascunho-salvo')).toBe(true);
+  });
+
+  it('data futura: sem "Pago no dia", explica que a diária vai para a conferência e barra pago já escolhido', async () => {
+    entrar('Gerente');
+    const adicionar = vi.spyOn(fichasServico, 'adicionar').mockResolvedValue({ id: 1 } as Ficha);
+    abrir();
+    preencher();
+    const pagamento = () => within(document.querySelector<HTMLElement>('.linha__pagamento')!).getByRole('button');
+    fireEvent.click(pagamento());
+    fireEvent.click(screen.getByRole('option', { name: 'Pago no dia · Pix' }));
+    fireEvent.change(screen.getByLabelText('Data'), { target: { value: '2099-01-10' } });
+    expect(screen.getAllByText(TEXTO_PAGO_DATA_FUTURA).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Lançar Ficha' }));
+    expect(adicionar).not.toHaveBeenCalled();
+    fireEvent.click(pagamento());
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toContain('Falta pagar');
+    fireEvent.click(screen.getByRole('option', { name: 'Falta pagar' }));
+    fireEvent.click(pagamento());
+    expect(screen.queryByRole('option', { name: 'Pago no dia · Pix' })).toBeNull();
+    fireEvent.click(screen.getByRole('option', { name: 'Falta pagar' }));
+    fireEvent.change(screen.getByLabelText('Valor em Dinheiro (R$)'), { target: { value: '1000' } }); // sem outros avisos na frente
+    expect(document.querySelector('.resumo__fala')?.textContent).toContain('a diária vai para a conferência quando a data chegar');
+    fireEvent.click(screen.getByRole('button', { name: 'Lançar Ficha' }));
+    await waitFor(() => expect(adicionar).toHaveBeenCalledTimes(1));
+    expect(adicionar.mock.calls[0][0].manobristas[0]).toMatchObject({ pagaNaFicha: false });
+  });
+});

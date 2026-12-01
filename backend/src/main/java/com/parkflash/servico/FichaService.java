@@ -5,6 +5,8 @@ import com.parkflash.dominio.Ficha;
 import com.parkflash.dominio.NivelAcesso;
 import com.parkflash.dominio.ModalidadeCusto;
 import com.parkflash.dominio.SituacaoFicha;
+import com.parkflash.dominio.Turno;
+import com.parkflash.web.dto.CorrecaoDataRequest;
 import com.parkflash.web.dto.TransicaoFicha;
 import com.parkflash.seguranca.UsuarioLogado;
 import com.parkflash.seguranca.AcessoUnidades;
@@ -45,8 +47,14 @@ public class FichaService {
     private final JdbcClient jdbc;
     private final PagamentoManobristaService pagamentos;
     private final EventosNotificacao notificacoes;
+    private final EventoFinanceiroService financeiroEventos;
+    private final PermissoesPerfilService permissoes;
 
-    public FichaService(FichaRepository fichas, UnidadeRepository unidades, ManobristaRepository manobristas, JdbcClient jdbc, PagamentoManobristaService pagamentos, EventosNotificacao notificacoes) {
+    public FichaService(FichaRepository fichas, UnidadeRepository unidades, ManobristaRepository manobristas, JdbcClient jdbc,
+                        PagamentoManobristaService pagamentos, EventosNotificacao notificacoes,
+                        EventoFinanceiroService financeiroEventos, PermissoesPerfilService permissoes) {
+        this.permissoes = permissoes;
+        this.financeiroEventos = financeiroEventos;
         this.fichas = fichas;
         this.unidades = unidades;
         this.manobristas = manobristas;
@@ -56,37 +64,87 @@ public class FichaService {
     }
 
     @Transactional(readOnly = true)
-    public List<FichaResponse> listar(AcessoUnidades acesso) {
-        var registros = acesso.todas() ? fichas.findAllByOrderByDataDescIdDesc()
-                : fichas.findByUnidadeIdInOrderByDataDescIdDesc(acesso.unidades());
-        return registros.stream().map(FichaResponse::de).toList();
+    public List<FichaResponse> listar(UsuarioLogado ator) {
+        var acesso = AcessoUnidades.de(ator);
+        var perm = permissoes.efetivas(ator);
+        // Limite de dias do perfil: só de hoje - N em diante (fichas futuras continuam aparecendo).
+        var hoje = hoje();
+        // A noite de "minima - 1" também entra (caixa que fecha depois da meia-noite): busca um dia a mais e filtra.
+        var minima = perm.dataMinima(hoje) == null ? null : perm.dataMinima(hoje).minusDays(1);
+        var registros = minima == null
+                ? (acesso.todas() ? fichas.findAllByOrderByDataDescIdDesc()
+                        : fichas.findByUnidadeIdInOrderByDataDescIdDesc(acesso.unidades()))
+                : (acesso.todas() ? fichas.findByDataGreaterThanEqualOrderByDataDescIdDesc(minima)
+                        : fichas.findByUnidadeIdInAndDataGreaterThanEqualOrderByDataDescIdDesc(acesso.unidades(), minima));
+        return registros.stream().filter(f -> perm.dentroDoLimite(f.getData(), f.getTurno(), hoje))
+                .map(f -> FichaResponse.de(f).para(perm)).toList();
+    }
+
+    /** 403 quando a data é mais antiga que o limite de dias do perfil. */
+    private static void exigirPodeEditar(PermissoesEfetivas perm) {
+        if (!perm.editarFichas()) throw PermissoesPerfilService.negado("Seu perfil não pode editar fichas.");
+    }
+
+    private void exigirDentroDoLimite(PermissoesEfetivas perm, java.time.LocalDate data, com.parkflash.dominio.Turno turno) {
+        if (!perm.dentroDoLimite(data, turno, hoje())) {
+            throw PermissoesPerfilService.negado(perm.mensagemLimite());
+        }
     }
 
     @Transactional(readOnly = true)
-    public FichaResponse detalhar(Long id, AcessoUnidades acesso) {
+    public FichaResponse detalhar(Long id, UsuarioLogado ator) {
         Ficha ficha = buscar(id);
-        acesso.exigir(ficha.getUnidadeId());
-        return FichaResponse.de(ficha);
+        AcessoUnidades.de(ator).exigir(ficha.getUnidadeId());
+        var perm = permissoes.efetivas(ator);
+        exigirDentroDoLimite(perm, ficha.getData(), ficha.getTurno());
+        return FichaResponse.de(ficha).para(perm);
     }
 
     @Transactional
     public FichaResponse criar(FichaRequest pedido, UsuarioLogado ator) {
         AcessoUnidades.de(ator).exigir(pedido.unidadeId());
+        var perm = permissoes.efetivas(ator);
+        exigirDentroDoLimite(perm, pedido.data(), pedido.turno());
+        if (!perm.pagarManobristas() && ator.nivel() != NivelAcesso.OPERADOR
+                && Objects.requireNonNullElse(pedido.manobristas(), List.<ManobristaFichaDto>of()).stream()
+                        .anyMatch(m -> Boolean.TRUE.equals(m.pagaNaFicha()) && m.diaria().signum() > 0)) {
+            throw PermissoesPerfilService.negado("Seu perfil não pode registrar pagamentos.");
+        }
         if (fichas.existsByDataAndUnidadeIdAndTurno(pedido.data(), pedido.unidadeId(), pedido.turno())) {
             throw duplicada();
+        }
+        var equipe = Objects.requireNonNullElse(pedido.manobristas(), List.<ManobristaFichaDto>of());
+        // Ficha com data futura não reconhece nem paga diária agora: ela fica para a conferência quando a data
+        // chegar. Pagamento marcado numa data futura é recusado em vez de ser ignorado em silêncio.
+        if (ator.nivel() != NivelAcesso.OPERADOR && pedido.data().isAfter(hoje())
+                && equipe.stream().anyMatch(m -> Boolean.TRUE.equals(m.pagaNaFicha()) && m.diaria().signum() > 0)) {
+            throw new RegraInvalidaException("Não dá para registrar pagamento de ficha com data futura; salve como 'Falta pagar'.");
         }
         Ficha ficha = new Ficha();
         ficha.habilitarControlePagamentos();
         ficha.setResponsavelId(ator.id());
         preencher(ficha, pedido);
-        fichas.saveAndFlush(ficha);
+        try {
+            fichas.saveAndFlush(ficha);
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            // Duas criações simultâneas do mesmo turno passam pela verificação acima; a segunda cai em uk_ficha_turno_vigente.
+            throw duplicada();
+        }
         auditar(ficha, ator.id(), "CRIAR", null);
         notificacoes.registrar(CategoriaNotificacao.FICHA_CRIADA, ficha.getId(), ficha.getUnidadeId());
-        var equipe = Objects.requireNonNullElse(pedido.manobristas(), List.<ManobristaFichaDto>of());
+        // Antes da virada do controle de diárias o sistema não controla diárias: a ficha salva só com a equipe e os valores.
+        var corte = inicioControleDiarias();
+        if (corte != null && ficha.getData().isBefore(corte)) return FichaResponse.de(ficha).para(perm);
         for (var linha : equipe.stream().sorted(java.util.Comparator.comparing(ManobristaFichaDto::manobristaId)).toList()) {
             registrarDiaria(ficha, linha, ator);
         }
-        return FichaResponse.de(ficha);
+        return FichaResponse.de(ficha).para(perm);
+    }
+
+    @Transactional(readOnly = true)
+    public java.time.LocalDate inicioControleDiarias() {
+        return jdbc.sql("SELECT data_corte FROM controle_diarias_inicio WHERE id = 1")
+                .query(java.time.LocalDate.class).optional().orElse(null);
     }
 
     private void registrarDiaria(Ficha ficha, ManobristaFichaDto linha, UsuarioLogado ator) {
@@ -98,6 +156,8 @@ public class FichaService {
         // O operador não cria dívida: a diária dele fica para a gestão reconhecer na conferência
         // de pagamentos, depois de conferir a ficha.
         if (ator.nivel() == NivelAcesso.OPERADOR) return;
+        // Data futura: a diária entra na conferência quando a data chegar (o pagamento já foi recusado em criar).
+        if (ficha.getData().isAfter(hoje())) return;
         if (paga && linha.formaPagamento() == null) {
             throw new RegraInvalidaException("Informe a forma usada para pagar a diária.");
         }
@@ -117,14 +177,169 @@ public class FichaService {
         var acesso = AcessoUnidades.de(ator);
         acesso.exigir(ficha.getUnidadeId());
         acesso.exigir(pedido.unidadeId());
+        var perm = permissoes.efetivas(ator);
+        exigirDentroDoLimite(perm, ficha.getData(), ficha.getTurno());
+        exigirDentroDoLimite(perm, pedido.data(), pedido.turno());
+        exigirPodeEditar(perm);
         exigirEdicao(ficha);
         verificarDiariasReconhecidas(id, ficha, pedido);
+        if (!ficha.getData().equals(pedido.data()) || !ficha.getUnidadeId().equals(pedido.unidadeId())) {
+            financeiroEventos.exigirDentroDoEvento(EventoFinanceiroService.Registro.FICHA, id, pedido.data(), pedido.unidadeId());
+        }
+        if (!ficha.getData().equals(pedido.data())) {
+            exigirMesmoLadoDoCorte(ficha.getData(), pedido.data(), () -> {
+                var reconhecidos = new HashSet<>(jdbc.sql("SELECT manobrista_id FROM diaria_a_pagar WHERE ficha_id = :id")
+                        .param("id", id).query(Long.class).list());
+                return Objects.requireNonNullElse(pedido.manobristas(), List.<ManobristaFichaDto>of()).stream()
+                        .anyMatch(m -> m.diaria().signum() > 0 && !reconhecidos.contains(m.manobristaId()));
+            });
+        }
         if (fichas.existsByDataAndUnidadeIdAndTurnoAndIdNot(pedido.data(), pedido.unidadeId(), pedido.turno(), id)) {
             throw duplicada();
         }
         preencher(ficha, pedido);
         auditar(ficha, ator.id(), "ALTERAR", null);
-        return FichaResponse.de(ficha);
+        return FichaResponse.de(ficha).para(perm);
+    }
+
+    /**
+     * Corrige só a data (e o turno, se enviado) de uma ficha, inclusive com diárias já pagas.
+     * Propaga a data para diaria_a_pagar.data_trabalho; não toca em unidade, valores, equipe, pagamentos
+     * (data_pagamento/valor) nem em diaria_anulacao (registro histórico: guarda a data original).
+     * pagamento_manobrista_item não copia data/turno, e diaria_a_pagar não tem coluna de turno.
+     */
+    @Transactional
+    public FichaResponse corrigirData(Long id, CorrecaoDataRequest pedido, UsuarioLogado ator) {
+        bloquear(fichas, id);
+        Ficha ficha = buscar(id);
+        AcessoUnidades.de(ator).exigir(ficha.getUnidadeId());
+        String motivo = pedido.motivo() == null ? "" : pedido.motivo().strip();
+        if (motivo.length() < 10 || motivo.length() > 300) {
+            throw new RegraInvalidaException("Informe o motivo da correção, de 10 a 300 caracteres.");
+        }
+        var novaData = pedido.data();
+        var novoTurno = pedido.turno() == null ? ficha.getTurno() : pedido.turno();
+        var dataAntiga = ficha.getData();
+        var turnoAntigo = ficha.getTurno();
+        if (novaData.isAfter(hoje())) {
+            throw new RegraInvalidaException("A nova data não pode estar no futuro.");
+        }
+        if (novaData.equals(dataAntiga) && novoTurno == turnoAntigo) {
+            throw new RegraInvalidaException("A nova data e o turno são iguais aos atuais.");
+        }
+        if (!novaData.equals(dataAntiga)) {
+            financeiroEventos.exigirDentroDoEvento(EventoFinanceiroService.Registro.FICHA, id, novaData, ficha.getUnidadeId());
+        }
+        exigirMesmoLadoDoCorte(dataAntiga, novaData, () -> jdbc.sql("""
+                SELECT EXISTS (SELECT 1 FROM ficha_manobrista fm WHERE fm.ficha_id = :id AND fm.diaria > 0
+                  AND NOT EXISTS (SELECT 1 FROM diaria_a_pagar d WHERE d.ficha_id = fm.ficha_id
+                                  AND d.manobrista_id = fm.manobrista_id))
+                """).param("id", id).query(Boolean.class).single());
+        boolean ocupado = jdbc.sql("""
+                SELECT EXISTS (SELECT 1 FROM ficha WHERE data = :data AND unidade_id = :unidade
+                               AND turno = :turno AND vigente = TRUE AND id <> :id)
+                """).param("data", novaData).param("unidade", ficha.getUnidadeId())
+                .param("turno", novoTurno.name()).param("id", id).query(Boolean.class).single();
+        if (ocupado) throw duplicada();
+        exigirPagamentosNaoAntesDoTrabalho(id, dataAntiga, novaData);
+
+        jdbc.sql("SELECT id FROM diaria_a_pagar WHERE ficha_id = :id ORDER BY id FOR UPDATE")
+                .param("id", id).query(Long.class).list();
+        jdbc.sql("UPDATE diaria_a_pagar SET data_trabalho = :data WHERE ficha_id = :id")
+                .param("data", novaData).param("id", id).update();
+        int pagamentosMovidos = moverPagamentosFeitosNaFicha(id, dataAntiga, novaData);
+        ficha.setData(novaData);
+        ficha.setTurno(novoTurno);
+        try {
+            fichas.saveAndFlush(ficha);
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            throw duplicada();
+        }
+        auditar(ficha, ator.id(), "CORRIGIR_DATA", "De " + br(dataAntiga) + " (" + maiuscula(turnoAntigo.getRotulo())
+                + ") para " + br(novaData) + " (" + maiuscula(novoTurno.getRotulo()) + "). Motivo: " + motivo
+                + (pagamentosMovidos == 0 ? "" : " " + pagamentosMovidos
+                + (pagamentosMovidos == 1 ? " pagamento na ficha movido" : " pagamentos na ficha movidos")
+                + " para " + br(novaData) + "."));
+
+        // Só há mês afetado quando a ficha troca de mês; no mesmo mês o resultado mensal não muda.
+        var mesAntigo = java.time.YearMonth.from(dataAntiga);
+        var mesNovo = java.time.YearMonth.from(novaData);
+        List<String> meses = mesAntigo.equals(mesNovo) ? List.of() : List.of(mesAntigo.toString(), mesNovo.toString());
+        return FichaResponse.de(ficha).comMesesAfetados(meses);
+    }
+
+    /**
+     * Protege o início do controle de diárias ao mudar a data da ficha (em Corrigir data e na edição).
+     * O corte só importa para diárias ainda NÃO reconhecidas: as já reconhecidas (e pagas) andam junto com a ficha
+     * e continuam no financeiro. Cruzar o corte com diária não reconhecida faria ela sumir da conferência
+     * (indo para antes) ou virar pendência de surpresa (vindo de antes).
+     *
+     * @param temDiariaNaoReconhecida só é consultado quando a mudança cruza o corte
+     */
+    private void exigirMesmoLadoDoCorte(java.time.LocalDate dataAntiga, java.time.LocalDate novaData,
+                                        java.util.function.BooleanSupplier temDiariaNaoReconhecida) {
+        var corte = inicioControleDiarias();
+        boolean cruzaCorte = corte != null && (novaData.isBefore(corte) != dataAntiga.isBefore(corte));
+        if (!cruzaCorte || !temDiariaNaoReconhecida.getAsBoolean()) return;
+        if (novaData.isBefore(corte)) {
+            throw new RegraInvalidaException("Esta ficha tem manobristas com diária ainda não reconhecida. Antes de "
+                    + br(corte) + " o sistema não controla diárias, e elas sumiriam da conferência. "
+                    + "Reconheça as diárias em Pagamentos de manobristas e corrija a data depois.");
+        }
+        throw new RegraInvalidaException("Esta ficha é anterior ao início do controle de diárias e tem manobristas sem diária reconhecida; "
+                + "mover para depois de " + br(corte) + " criaria pendências de pagamento. Mantenha a data antes do início do controle.");
+    }
+
+    /**
+     * Pagamento não fica antes do dia trabalhado (a mesma regra de quem paga em Pagamentos de manobristas).
+     * Os pagamentos ativos que NÃO acompanham a correção (feitos em outro dia ou que juntam diárias de outras fichas;
+     * ver {@link #moverPagamentosFeitosNaFicha}) limitam a nova data: ela pode ir no máximo até o mais antigo deles.
+     */
+    private void exigirPagamentosNaoAntesDoTrabalho(Long fichaId, java.time.LocalDate dataAntiga, java.time.LocalDate novaData) {
+        var limite = jdbc.sql("""
+                SELECT MIN(p.data_pagamento) FROM pagamento_manobrista p
+                WHERE p.estornado_em IS NULL
+                  AND EXISTS (SELECT 1 FROM pagamento_manobrista_item i JOIN diaria_a_pagar d ON d.id = i.diaria_id
+                              WHERE i.pagamento_id = p.id AND d.ficha_id = :ficha)
+                  AND (p.data_pagamento <> :antiga
+                       OR EXISTS (SELECT 1 FROM pagamento_manobrista_item i JOIN diaria_a_pagar d ON d.id = i.diaria_id
+                                  WHERE i.pagamento_id = p.id AND d.ficha_id <> :ficha))
+                """).param("ficha", fichaId).param("antiga", dataAntiga)
+                .query(java.time.LocalDate.class).list().stream().filter(Objects::nonNull).findFirst().orElse(null);
+        if (limite != null && limite.isBefore(novaData)) {
+            throw new RegraInvalidaException("Esta ficha tem diária paga em " + br(limite) + ", antes da nova data (" + br(novaData)
+                    + "), e o pagamento não pode ficar antes do dia trabalhado. Escolha uma data até " + br(limite)
+                    + " ou estorne o pagamento em Pagamentos de manobristas, corrija a data e pague de novo.");
+        }
+    }
+
+    /**
+     * Acompanha a correção da data: o pagamento ativo feito "na ficha" (data do pagamento igual à data antiga da ficha)
+     * vai junto para a nova data, desde que todos os seus itens sejam diárias desta ficha. Pagamentos estornados, feitos
+     * em outra data ou que juntam diárias de outras fichas não mudam. Valores nunca são alterados.
+     * (O comprovante guarda só o arquivo e o hash, sem data; nada mais copia a data do pagamento.)
+     */
+    private int moverPagamentosFeitosNaFicha(Long fichaId, java.time.LocalDate dataAntiga, java.time.LocalDate novaData) {
+        List<Long> candidatos = jdbc.sql("""
+                SELECT p.id FROM pagamento_manobrista p
+                WHERE p.estornado_em IS NULL AND p.data_pagamento = :antiga
+                  AND EXISTS (SELECT 1 FROM pagamento_manobrista_item i JOIN diaria_a_pagar d ON d.id = i.diaria_id
+                              WHERE i.pagamento_id = p.id AND d.ficha_id = :ficha)
+                ORDER BY p.id FOR UPDATE
+                """).param("antiga", dataAntiga).param("ficha", fichaId).query(Long.class).list();
+        int movidos = 0;
+        for (Long pagamentoId : candidatos) {
+            // reavalia já com a linha travada
+            int linhas = jdbc.sql("""
+                    UPDATE pagamento_manobrista SET data_pagamento = :nova
+                    WHERE id = :id AND estornado_em IS NULL AND data_pagamento = :antiga
+                      AND NOT EXISTS (SELECT 1 FROM pagamento_manobrista_item i JOIN diaria_a_pagar d ON d.id = i.diaria_id
+                                      WHERE i.pagamento_id = :id AND d.ficha_id <> :ficha)
+                    """).param("nova", novaData).param("id", pagamentoId).param("antiga", dataAntiga)
+                    .param("ficha", fichaId).update();
+            movidos += linhas;
+        }
+        return movidos;
     }
 
     @Transactional
@@ -132,10 +347,13 @@ public class FichaService {
         bloquear(fichas, id);
         Ficha ficha = buscar(id);
         AcessoUnidades.de(ator).exigir(ficha.getUnidadeId());
+        var perm = permissoes.efetivas(ator);
+        exigirDentroDoLimite(perm, ficha.getData(), ficha.getTurno());
+        exigirPodeEditar(perm);
         exigirEdicao(ficha);
         if (jdbc.sql("SELECT COUNT(*) FROM diaria_a_pagar WHERE ficha_id = :id")
                 .param("id", id).query(Long.class).single() > 0) {
-            throw new ConflitoException("A ficha possui diárias reconhecidas e faz parte do histórico financeiro.");
+            throw new ConflitoException("Esta ficha tem diárias reconhecidas. Para excluir, anule as diárias em Pagamentos de manobristas (as já pagas não podem ser anuladas). Para corrigir só a data, o proprietário pode usar Corrigir data.");
         }
         ficha.mudarSituacao(SituacaoFicha.CANCELADA, null, null);
         auditar(ficha, ator.id(), "CANCELAR", null);
@@ -146,9 +364,12 @@ public class FichaService {
         bloquear(fichas, id);
         Ficha ficha = buscar(id);
         AcessoUnidades.de(ator).exigir(ficha.getUnidadeId());
+        var perm = permissoes.efetivas(ator);
+        exigirDentroDoLimite(perm, ficha.getData(), ficha.getTurno());
         if (pedido.acao() != TransicaoFicha.Acao.ENVIAR && ator.nivel() == NivelAcesso.OPERADOR) {
             throw new AccessDeniedException("Somente a gestão pode decidir a conferência da ficha.");
         }
+        if (pedido.acao() != TransicaoFicha.Acao.ENVIAR) exigirPodeEditar(perm);
         String motivo = pedido.justificativa() == null ? null : pedido.justificativa().strip();
         SituacaoFicha destino = switch (pedido.acao()) {
             case ENVIAR -> depoisDe(ficha, SituacaoFicha.EM_EDICAO, SituacaoFicha.PRONTA);
@@ -168,7 +389,7 @@ public class FichaService {
             notificacoes.registrar(CategoriaNotificacao.FICHA_AGUARDANDO_FECHAMENTO,
                     ficha.getId() + ":" + UUID.randomUUID(), ficha.getId(), null, List.of(ficha.getUnidadeId()));
         }
-        return FichaResponse.de(ficha);
+        return FichaResponse.de(ficha).para(perm);
     }
 
     @Transactional
@@ -177,6 +398,7 @@ public class FichaService {
         bloquear(fichas, id);
         Ficha ficha = buscar(id);
         AcessoUnidades.de(ator).exigir(ficha.getUnidadeId());
+        exigirDentroDoLimite(permissoes.efetivas(ator), ficha.getData(), ficha.getTurno());
         boolean existe = jdbc.sql("SELECT EXISTS (SELECT 1 FROM ficha_historico WHERE ficha_id = :id AND acao = 'DIVERGENCIA')")
                 .param("id", id).query(Boolean.class).single();
         if (existe) return;
@@ -185,10 +407,14 @@ public class FichaService {
     }
 
     @Transactional(readOnly = true)
-    public List<TransicaoFicha.Registro> historico(Long id, AcessoUnidades acesso) {
-        var unidade = jdbc.sql("SELECT unidade_id FROM ficha WHERE id = :id").param("id", id)
-                .query(Long.class).optional().orElseThrow(() -> new NaoEncontradoException("Ficha não encontrada."));
-        acesso.exigir(unidade);
+    public List<TransicaoFicha.Registro> historico(Long id, UsuarioLogado ator) {
+        var acesso = AcessoUnidades.de(ator);
+        var dados = jdbc.sql("SELECT unidade_id, data, turno FROM ficha WHERE id = :id").param("id", id)
+                .query((rs, n) -> new Object[]{rs.getLong("unidade_id"), rs.getObject("data", java.time.LocalDate.class),
+                        Turno.valueOf(rs.getString("turno"))})
+                .optional().orElseThrow(() -> new NaoEncontradoException("Ficha não encontrada."));
+        acesso.exigir((Long) dados[0]);
+        exigirDentroDoLimite(permissoes.efetivas(ator), (java.time.LocalDate) dados[1], (Turno) dados[2]);
         String sql = """
                 SELECT h.acao, u.nome AS ator, h.justificativa, h.registrado_em
                 FROM ficha_historico h JOIN usuario u ON u.id = h.ator_id
@@ -236,13 +462,25 @@ public class FichaService {
                     || ficha.getTurno() != pedido.turno()
                     || equipe.stream().noneMatch(m -> m.manobristaId().equals(diaria.getManobristaId())
                         && CalculoFicha.arredondar(m.diaria()).compareTo(diaria.getDiaria()) == 0)) {
-                throw new ConflitoException("Data, unidade, turno e diárias reconhecidas da ficha estão vinculados ao histórico financeiro.");
+                throw new ConflitoException("Esta ficha tem diárias reconhecidas. Para mudar a unidade ou as diárias, anule as diárias em Pagamentos de manobristas (as já pagas não podem ser anuladas). Para corrigir só a data ou o turno, o proprietário pode usar Corrigir data.");
             }
         }
     }
 
     private Ficha buscar(Long id) {
         return fichas.findById(id).filter(ficha -> ficha.getSituacao() != SituacaoFicha.CANCELADA).orElseThrow(() -> new NaoEncontradoException("Ficha não encontrada."));
+    }
+
+    private static java.time.LocalDate hoje() {
+        return java.time.LocalDate.now(PagamentoManobristaService.FUSO_NEGOCIO);
+    }
+
+    private static String br(java.time.LocalDate d) {
+        return d.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+    }
+
+    private static String maiuscula(String t) {
+        return t == null || t.isEmpty() ? t : Character.toUpperCase(t.charAt(0)) + t.substring(1);
     }
 
     private static ConflitoException duplicada() {

@@ -96,6 +96,33 @@ public class EventoFinanceiroService {
                 .param("evento", id).param("registro", registro).update();
     }
 
+    private record EventoVinculado(String nome, long unidadeId, LocalDateTime inicio, LocalDateTime fim) {}
+
+    /**
+     * Impede que uma ficha ou despesa vinculada a um evento saia da unidade ou do período dele (o financeiro do evento
+     * só conta registros da unidade e do período). Mesmo papel do bloqueio inverso em AgendaService, que impede
+     * mover o evento com vínculos. O evento não é travado aqui: enquanto o vínculo existir ele não pode ser
+     * remarcado, e travá-lo depois da ficha/despesa inverteria a ordem de travas de vincular (evento, depois registro).
+     */
+    @Transactional
+    public void exigirDentroDoEvento(Registro tipo, long registro, LocalDate novaData, long novaUnidade) {
+        var eventoId = jdbc.sql("SELECT evento_id FROM " + tipo.vinculos() + " WHERE " + tipo.chave() + " = :registro")
+                .param("registro", registro).query(Long.class).optional();
+        if (eventoId.isEmpty()) return;
+        var evento = jdbc.sql("SELECT nome, unidade_id, inicio, fim FROM evento WHERE id = :id")
+                .param("id", eventoId.get()).query(EventoVinculado.class).single();
+        LocalDate inicio = evento.inicio().toLocalDate();
+        LocalDate fim = evento.fim().toLocalDate();
+        if (evento.unidadeId() == novaUnidade && !novaData.isBefore(inicio) && !novaData.isAfter(fim)) return;
+        String periodo = inicio.equals(fim) ? br(inicio) : br(inicio) + " a " + br(fim);
+        throw new ConflitoException("Esta " + tipo.tabela + " está vinculada ao evento \"" + evento.nome() + "\" de "
+                + periodo + ". Desvincule no financeiro do evento antes de mudar a data/unidade.");
+    }
+
+    private static String br(LocalDate d) {
+        return d.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+    }
+
     private Total total(EventoBase evento, Registro tipo) {
         String valido = PERIODO + " AND " + tipo.elegivel;
         String sql = """

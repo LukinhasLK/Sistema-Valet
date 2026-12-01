@@ -3,11 +3,20 @@ import { moeda } from '../../compartilhado/formatos';
 import { useUsuario } from '../estado/auth';
 import { useFichas } from '../estado/fichas';
 import { useUnidades } from '../estado/unidades';
-import type { Ficha, NivelAcesso } from '../modelos';
+import type { Ficha, NivelAcesso, PermissoesEfetivas } from '../modelos';
+import { useBuscarDadosDasFalas } from './falas-servidor';
 import { Fala, memoriaServico, MemoriaFalas, useFalaAtiva, diaSP } from './falas-estado';
 import { ItemPendencia, PendenciaServidor, proximaMeiaNoiteSP, registrarAceno, rotaDoRascunho, usePendenciasStore, useSilenciado } from './pendencias';
+import {
+  ConquistasServidor, DiariasAPagar, falaComparacaoMes, falaDiarias, falaFechamentoMes, falaMelhorDia, falasConquistas, falasForaDoPadrao,
+} from './falas-mes';
+import { falaAniversario, falaEventoAmanha, falaNovidade, falaPico, primeiraFicha } from './falas-extras';
+import { novidadesNaoVistas, useNovidadesVistas } from './novidades-vistas';
+import type { Novidade } from '../onboarding/novidades';
+import { arred, ativas, ativasComValores, diasEntre, plural, somarDias } from './falas-util';
 import { formatarData } from './periodo';
-import { podeAcessar, rotaInicial } from './permissoes';
+import { rotaPermitida } from '../onboarding/ajuda-busca';
+import { permissoesDe, podeAcessar, rotaInicial } from './permissoes';
 import { lerRascunho, listarRascunhos, ResumoRascunho } from './rascunho-ficha';
 
 export type { Fala } from './falas-estado';
@@ -31,21 +40,7 @@ export const NEGATIVO_REFORCO = 7;
 /** Fala 6: a ficha mais antiga precisa ter pelo menos estes dias. */
 export const PRONTA_ATRASO_MIN_DIAS = 2;
 
-const plural = (n: number, um: string, varios: string) => (n === 1 ? um : varios);
-
-/* ------------------------------------------------------------------------- */
-/* Datas                                                                      */
-/* ------------------------------------------------------------------------- */
-
-export function somarDias(dataIso: string, dias: number): string {
-  const [a, m, d] = dataIso.split('-').map(Number);
-  return new Date(Date.UTC(a, m - 1, d + dias)).toISOString().slice(0, 10);
-}
-
-export function diasEntre(deIso: string, ateIso: string): number {
-  const t = (s: string) => { const [a, m, d] = s.split('-').map(Number); return Date.UTC(a, m - 1, d); };
-  return Math.round((t(ateIso) - t(deIso)) / 86_400_000);
-}
+export { diasEntre, somarDias };
 
 const HORA = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
 
@@ -65,28 +60,43 @@ export interface DadosFalas {
   /** A resposta de /api/pendencias já chegou (sem ela, as falas 1 e 6 não acontecem). */
   pendenciasCarregadas: boolean;
   rascunhos: RascunhoParaFala[];
+  /** Usuário logado (conquista de fichas lançadas por ele). */
+  usuarioId?: number | null;
+  /** Dados do servidor da etapa 2: nulos enquanto não chegaram (a fala correspondente não acontece). */
+  servidor?: {
+    conquistas: ConquistasServidor | null;
+    /** Resultado do mês anterior (divisão de lucro; só o proprietário). */
+    lucroMesAnterior: number | null;
+    diarias: DiariasAPagar | null;
+  };
+  /** Conquistas já ditas: `{ [falaId]: dia }`. */
+  conquistasDitasEm?: Record<string, string>;
+  /** Etapa 3: novidades do nível ainda não vistas pelo usuário (mais nova primeiro). */
+  novidadesNaoVistas?: Novidade[];
 }
 
-const ativas = (fichas: Ficha[]) => fichas.filter((f) => f.situacao !== 'CANCELADA');
-const arred = (n: number) => Math.round(n * 100) / 100;
 
 /** Fala 1: resumo de ontem. */
 function falaResumoOntem(d: DadosFalas, hoje: string, validaAte: number): Fala | null {
   if (!d.pendenciasCarregadas) return null;
   const ontem = somarDias(hoje, -1);
-  const deOntem = ativas(d.fichas).filter((f) => f.data === ontem);
+  const deOntem = ativasComValores(d.fichas).filter((f) => f.data === ontem);
   if (!deOntem.length) return null;
   const carros = deOntem.reduce((s, f) => s + f.totalCarros, 0);
   const liquido = arred(deOntem.reduce((s, f) => s + f.totalLiquido, 0));
   const aConferir = d.pendencias.find((p) => p.tipo === 'prontas')?.quantidade ?? 0;
   const conferir = aConferir > 0 ? ` ${aConferir} ${plural(aConferir, 'ficha para conferir', 'fichas para conferir')}.` : '';
+  // Dia ruim (líquido negativo): preocupado e encolhido, nunca festa. Dia bom: explica, com a cabeça de lado.
+  const ruim = liquido < 0;
   return {
     id: 'resumoOntem', numero: 1, canais: ['balao', 'painel'], prioridade: 3, noPainel: true,
-    humor: liquido < 0 ? 'pensando' : 'explicando',
-    texto: `Ontem: ${carros} ${plural(carros, 'carro', 'carros')}, ${moeda(liquido)} líquido das fichas.${conferir}`,
+    humor: ruim ? 'pensando' : 'explicando', gesto: ruim ? 'encolher' : undefined,
+    texto: ruim
+      ? `Ontem fechou em ${moeda(liquido)}.${conferir}`
+      : `Ontem: ${carros} ${plural(carros, 'carro', 'carros')}, ${moeda(liquido)} líquido das fichas.${conferir}`,
     acao: aConferir > 0
       ? { rotulo: 'Conferir', rota: '/app/fichas?situacao=PRONTA&mes=0' }
-      : { rotulo: 'Ver ontem', rota: `/app/fichas?mes=${Number(ontem.slice(5, 7))}&ano=${ontem.slice(0, 4)}&busca=${ontem}` },
+      : { rotulo: ruim ? 'Ver fichas' : 'Ver ontem', rota: `/app/fichas?mes=${Number(ontem.slice(5, 7))}&ano=${ontem.slice(0, 4)}&busca=${ontem}` },
     chave: `resumoOntem:${ontem}`, validaAte,
   };
 }
@@ -104,7 +114,7 @@ export interface SequenciaNegativa {
  */
 export function sequenciasNegativas(fichas: Ficha[], hoje: string): SequenciaNegativa[] {
   const porUnidade = new Map<number, Map<string, number>>();
-  for (const f of ativas(fichas)) {
+  for (const f of ativasComValores(fichas)) {
     const dias = porUnidade.get(f.unidadeId) ?? new Map<string, number>();
     dias.set(f.data, arred((dias.get(f.data) ?? 0) + f.totalLiquido));
     porUnidade.set(f.unidadeId, dias);
@@ -130,7 +140,7 @@ function falasUnidadeNegativa(d: DadosFalas, hoje: string, validaAte: number): F
       const ano = hoje.slice(0, 4);
       return [{
         id: `unidadeNegativa:${s.unidadeId}`, numero: 5, canais: ['balao', 'painel'], prioridade: 1, noPainel: false,
-        humor: 'pensando', quantidade: s.dias,
+        humor: 'pensando', gesto: 'encolher', quantidade: s.dias,
         texto: `${unidade.nome} fechou no negativo ${s.dias} dias seguidos.`,
         acao: { rotulo: `Ver ${unidade.nome}`, rota: `/app/fichas?unidadeId=${s.unidadeId}&mes=0&ano=${ano}` },
         chave: `${s.inicio}:${faixa}`, validaAte,
@@ -177,7 +187,7 @@ function falasRascunho(d: DadosFalas, hoje: string, validaAte: number): Fala[] {
  * Falas vivas de hoje para o usuário. Sócio não recebe nenhuma nesta etapa; o operador recebe só as de ficha
  * (11 aqui; 10 e 12 são inline nas telas) e nunca valores em dinheiro.
  */
-export function gerarFalas(dados: DadosFalas, nivel: NivelAcesso | null | undefined, hoje: Date = new Date()): Fala[] {
+export function gerarFalas(dados: DadosFalas, nivel: NivelAcesso | null | undefined, hoje: Date = new Date(), permissoes?: PermissoesEfetivas | null): Fala[] {
   if (nivel !== 'Proprietário' && nivel !== 'Gerente' && nivel !== 'Operador') return [];
   const dia = diaSP(hoje);
   const validaAte = proximaMeiaNoiteSP(hoje);
@@ -188,9 +198,40 @@ export function gerarFalas(dados: DadosFalas, nivel: NivelAcesso | null | undefi
     falas.push(...falasUnidadeNegativa(dados, dia, validaAte));
     const seis = falaProntasAtrasadas(dados, dia, validaAte);
     if (seis) falas.push(seis);
+    // Etapa 2: resumos do mês, fichas fora do padrão e diárias (nunca para o operador: têm dinheiro ou visão de gestão).
+    for (const f of [
+      falaComparacaoMes(dados.fichas, dia, validaAte),
+      falaMelhorDia(dados.fichas, dia, validaAte),
+      falaFechamentoMes({ fichas: dados.fichas, nivel, lucro: dados.servidor?.lucroMesAnterior ?? null }, dia, validaAte),
+      falaDiarias(dados.servidor?.diarias, dia, validaAte),
+    ]) if (f) falas.push(f);
+    falas.push(...falasForaDoPadrao(dados.fichas, validaAte));
+    // Etapa 3: evento de amanhã sem escala e dia cheio da unidade (gestão).
+    for (const f of [falaEventoAmanha(dados.pendencias, dados.pendenciasCarregadas, validaAte), falaPico(dados.fichas, dados.unidades, dia, hoje, validaAte)]) if (f) falas.push(f);
   }
+  const aniversario = falaAniversario(primeiraFicha(dados.fichas, nivel, dados.usuarioId), dia, validaAte);
+  if (aniversario) falas.push(aniversario);
+  const novidade = falaNovidade(dados.novidadesNaoVistas ?? [], nivel, validaAte);
+  if (novidade) falas.push(novidade);
+  falas.push(...falasConquistas({
+    fichas: dados.fichas, usuarioId: dados.usuarioId, nivel, conquistas: dados.servidor?.conquistas, ditasEm: dados.conquistasDitasEm ?? {},
+  }, dia, validaAte));
   falas.push(...falasRascunho(dados, dia, validaAte));
-  return falas.sort((a, b) => a.prioridade - b.prioridade || a.numero - b.numero);
+  falas.sort((a, b) => a.prioridade - b.prioridade || a.numero - b.numero);
+  // Ação que leva a uma tela que o perfil não abre (Dashboard, Pagamentos…) sai da fala; o texto continua.
+  const liberadas = falas.map((f) => (f.acao && !rotaPermitida(nivel, f.acao.rota, permissoesDe({ permissoes: permissoes ?? undefined })) ? { ...f, acao: undefined } : f));
+  return limitarComemoracao(liberadas, dados.conquistasDitasEm ?? {}, dia);
+}
+
+/**
+ * `comemorando` no máximo uma vez por dia: fica com a conquista que já foi dita hoje (se houver) ou com a primeira;
+ * as outras do mesmo dia comemoram de leve (`feliz`, sem o pulo). Puro: não muda as falas recebidas.
+ */
+export function limitarComemoracao(falas: Fala[], ditasEm: Record<string, string>, hoje: string): Fala[] {
+  const festas = falas.filter((f) => f.humor === 'comemorando');
+  if (festas.length <= 1) return falas;
+  const fica = festas.find((f) => ditasEm[f.id] === hoje) ?? festas[0];
+  return falas.map((f) => (f.humor === 'comemorando' && f !== fica ? { ...f, humor: 'feliz' } : f));
 }
 
 /** Fala 5 vira item ATENÇÃO do painel enquanto a sequência durar. */
@@ -208,10 +249,12 @@ export function itensDeAtencaoDasFalas(falas: Fala[]): ItemPendencia[] {
 export type CanalDeJanela = 'balao' | 'faixa';
 
 /** Em que tela a fala pode aparecer: o balão, na tela inicial do perfil (Painel; Fichas para o operador); a faixa, no Painel ou em Fichas. */
-export function rotaPermiteFala(pathname: string, nivel: NivelAcesso | null | undefined, canal: CanalDeJanela): boolean {
+export function rotaPermiteFala(pathname: string, nivel: NivelAcesso | null | undefined, canal: CanalDeJanela,
+  permissoes?: PermissoesEfetivas | null): boolean {
   const limpo = pathname.replace(/\/+$/, '');
   if (canal === 'faixa') return limpo === '/app/dashboard' || limpo === '/app/fichas';
-  return limpo === rotaInicial(nivel);
+  // Gerente sem Dashboard começa em Fichas: o balão vai junto.
+  return limpo === rotaInicial(nivel, permissoes);
 }
 
 interface EntradaBalao {
@@ -232,8 +275,10 @@ export function decidirBalao({ falas, memoria, agora, silenciado, canal }: Entra
   const doDia = memoria.dia === dia ? memoria : { ...memoria, baloes: 0, faixas: 0 };
   if (canal === 'balao' ? doDia.baloes >= MAX_BALOES_DIA : doDia.faixas >= MAX_FAIXAS_DIA) return null;
   if (agora - doDia.ultimoEm < INTERVALO_BALAO_MS) return null;
+  // Encanto (P4: conquista, aniversário, novidade) só vira balão se o dia não tiver nenhuma fala de prejuízo/erro ou de ação com prazo (P1/P2).
+  const urgenteNoDia = falas.some((f) => f.prioridade <= 2 && f.canais.includes('balao'));
   return falas
-    .filter((f) => f.canais.includes('balao') && f.validaAte > agora && memoria.ditas[f.id] !== f.chave)
+    .filter((f) => f.canais.includes('balao') && f.validaAte > agora && memoria.ditas[f.id] !== f.chave && !(f.prioridade === 4 && urgenteNoDia))
     .sort((a, b) => a.prioridade - b.prioridade || a.numero - b.numero)[0] ?? null;
 }
 
@@ -275,6 +320,15 @@ export function avisoDaData(data: string, hoje: string): string | null {
   return null;
 }
 
+/**
+ * Aviso (não bloqueia): antes da virada do controle de diárias o sistema não controla pagamentos de diárias.
+ * Só aparece com data anterior ao início e ao menos um manobrista com diária maior que zero.
+ */
+export function avisoDiariasForaDoControle(data: string, inicio: string | null, temDiaria: boolean): string | null {
+  if (!inicio || !temDiaria || !/^\d{4}-\d{2}-\d{2}$/.test(data) || data >= inicio) return null;
+  return `Antes de ${formatarData(inicio)} as diárias não entram no controle de pagamentos. A ficha salva normalmente.`;
+}
+
 /** A primeira fala + "e mais N". Sem motivos, nada. */
 export function resumirMotivos(motivos: MotivoFicha[]): { texto: string; primeiro: MotivoFicha } | null {
   if (!motivos.length) return null;
@@ -314,13 +368,15 @@ interface OpcoesMotor {
   pathname: string;
   /** Campo focado, tour, convite, modal, paleta, painel aberto, outro Perdidinho com olhos à vista… */
   bloqueado: boolean;
+  /** O painel do ajudante está aberto (o histórico precisa dos dados do servidor mesmo fora da tela inicial). */
+  painelAberto?: boolean;
 }
 
 /**
  * Motor das falas: gera as falas vivas, escolhe a próxima e, depois de 1,5 s sem bloqueio, publica em `useFalaAtiva`.
  * Devolve as falas do histórico do painel e os itens ATENÇÃO derivados (fala 5).
  */
-export function useMotorDeFalas({ canal, pathname, bloqueado }: OpcoesMotor): { falas: Fala[]; itensAtencao: ItemPendencia[] } {
+export function useMotorDeFalas({ canal, pathname, bloqueado, painelAberto = false }: OpcoesMotor): { falas: Fala[]; itensAtencao: ItemPendencia[] } {
   const usuario = useUsuario();
   const usuarioId = usuario?.id ?? null;
   const nivel = usuario?.nivel ?? null;
@@ -329,7 +385,11 @@ export function useMotorDeFalas({ canal, pathname, bloqueado }: OpcoesMotor): { 
   const servidor = usePendenciasStore((s) => (s.usuarioId === usuarioId ? s.itens : null));
   const carregadoEm = usePendenciasStore((s) => s.carregadoEm);
   const silenciado = useSilenciado();
+  const vistas = useNovidadesVistas((s) => (usuarioId !== null ? s.mapa[usuarioId] : undefined));
   const [versao, setVersao] = useState(0);
+  const permissoes = permissoesDe(usuario);
+  const rotaOk = rotaPermiteFala(pathname, nivel, canal, permissoes);
+  const servidorDados = useBuscarDadosDasFalas(usuarioId, nivel, rotaOk || painelAberto, permissoes.pagarManobristas);
   const [abaOculta, setAbaOculta] = useState(() => typeof document !== 'undefined' && document.hidden);
 
   // Rascunho mora no aparelho; relógio: reavalia o intervalo de 15 min e a virada do dia.
@@ -353,16 +413,19 @@ export function useMotorDeFalas({ canal, pathname, bloqueado }: OpcoesMotor): { 
     if (usuarioId === null) return [];
     const rascunhos = podeAcessar(nivel, 'fichas/nova') ? lerRascunhosParaFala(usuarioId, pathname) : [];
     return gerarFalas(
-      { fichas, unidades, pendencias: servidor ?? [], pendenciasCarregadas: servidor !== null && carregadoEm > 0, rascunhos },
-      nivel,
+      {
+        fichas, unidades, pendencias: servidor ?? [], pendenciasCarregadas: servidor !== null && carregadoEm > 0, rascunhos,
+        usuarioId, servidor: servidorDados, conquistasDitasEm: memoriaServico.ler(usuarioId).ditasEm ?? {},
+        novidadesNaoVistas: novidadesNaoVistas(nivel, vistas),
+      },
+      nivel, new Date(), permissoes,
     );
     // `carregadoEm`, `pathname` e `versao` são gatilhos de releitura (resposta nova, troca de tela, relógio).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [usuarioId, nivel, fichas, unidades, servidor, carregadoEm, pathname, versao]);
+  }, [usuarioId, nivel, fichas, unidades, servidor, servidorDados, carregadoEm, pathname, versao, vistas, permissoes]);
 
   const itensAtencao = useMemo(() => itensDeAtencaoDasFalas(falas), [falas]);
 
-  const rotaOk = rotaPermiteFala(pathname, nivel, canal);
   const candidata = useMemo(
     () => (usuarioId !== null && rotaOk
       ? decidirBalao({ falas, memoria: memoriaServico.ler(usuarioId), agora: Date.now(), silenciado, canal })

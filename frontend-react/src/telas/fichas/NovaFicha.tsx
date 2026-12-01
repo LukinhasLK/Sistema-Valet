@@ -1,15 +1,19 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { CabecalhoPagina } from '../../compartilhado/CabecalhoPagina';
 import { Calendario } from '../../compartilhado/Calendario';
+import { CampoDinheiro } from '../../compartilhado/CampoDinheiro';
 import { dataHora, moeda } from '../../compartilhado/formatos';
 import { Icone } from '../../compartilhado/Icone';
 import { cpfValido, telefoneValido } from '../../compartilhado/mascara';
+import { Confirmar } from '../../compartilhado/Confirmar';
 import { Modal } from '../../compartilhado/Modal';
 import { reduzido } from '../../compartilhado/movimento';
 import { PerdidinhoDiz } from '../../compartilhado/perdidinho/PerdidinhoDiz';
 import { useFormulario } from '../../compartilhado/useFormulario';
-import { useNivel, useUsuario } from '../../nucleo/estado/auth';
+import { useNivel, usePermissoes, useUsuario } from '../../nucleo/estado/auth';
+import { ErroHttp, mensagemDeErro } from '../../nucleo/servicos/api';
+import { reagir } from '../../nucleo/servicos/reacoes';
 import { avisos } from '../../nucleo/estado/aviso';
 import { fichasServico, useFichas } from '../../nucleo/estado/fichas';
 import { useIsMobile } from '../../nucleo/estado/layout';
@@ -20,9 +24,10 @@ import {
   calcLiquidoCartao, calcSaldoFinal, calcTaxaDescontada, calcTotalBruto, calcTotalCarros, calcTotalDespesas, calcTotalDiarias,
 } from '../../nucleo/servicos/calc';
 import {
-  avisoDaData, MotivoFicha, resumirMotivos, textoSaldo, textoSemForma, textoSemRecebimento, textoTicketAnterior, textoTicketMenor, ultimaFichaAntes,
+  avisoDaData, avisoDiariasForaDoControle, MotivoFicha, resumirMotivos, textoSaldo, textoSemForma, textoSemRecebimento, textoTicketAnterior, textoTicketMenor, ultimaFichaAntes,
 } from '../../nucleo/servicos/falas';
 import type { Forma, TipoPix } from '../../nucleo/servicos/pagamentos-manobristas';
+import { somarDias } from '../../nucleo/servicos/falas-util';
 import { hojeIso } from '../../nucleo/servicos/periodo';
 import { descartarRascunho, lerRascunho, RascunhoFicha, salvarRascunho } from '../../nucleo/servicos/rascunho-ficha';
 import { CampoSelecao } from '../../compartilhado/CampoSelecao';
@@ -86,13 +91,23 @@ function temConteudo(d: DadosRascunho): boolean {
 }
 
 let proximaChave = 1;
-const novaLinha = (emEdicao: boolean, manobristaId: number | null = null, diaria: number | null = 80,
+/** `pagamento`: situação inicial da linha ('' = falta escolher; 'CONFERIR' na edição e para o operador, que só tem essa opção). */
+const novaLinha = (pagamento: string, manobristaId: number | null = null, diaria: number | null = 80,
   modalidade: ModalidadeCusto = 'DIARIA_FIXA'): LinhaEquipe =>
-  ({ chave: proximaChave++, manobristaId, pagamento: emEdicao ? 'CONFERIR' : '', modalidade, diaria, tocada: false });
+  ({ chave: proximaChave++, manobristaId, pagamento, modalidade, diaria, tocada: false });
+
+/** Número do formulário → decimal com ponto do CampoDinheiro ("" quando vazio). */
+const paraCampoDinheiro = (n: number | null | undefined) => (n === null || n === undefined ? '' : String(n));
+/** Decimal com ponto do CampoDinheiro → número enviado à API (null quando vazio), o mesmo formato de antes. */
+const doCampoDinheiro = (texto: string) => (texto === '' ? null : Number(texto));
 
 /** Opcional, entre zero e 9.999.999.999,99, com até dois decimais (como o Angular com pattern). */
 const valorMonetario = (v: number | null) => v === null || (v >= 0 && v <= 9999999999.99 && /^\d+(\.\d{1,2})?$/.test(String(v)));
 const naoNegativo = (v: number | null) => v === null || v >= 0;
+
+/** Situações que registram o pagamento no dia (o servidor recusa com data futura). */
+const PAGO_NO_DIA = new Set(['PIX', 'DINHEIRO', 'TRANSFERENCIA', 'OUTRA']);
+export const TEXTO_PAGO_DATA_FUTURA = 'Com data futura, marque "Falta pagar": o pagamento só pode ser registrado quando a data chegar.';
 
 const linhaEquipeValida = (l: LinhaEquipe) =>
   l.manobristaId !== null && l.diaria !== null && l.diaria >= 0 && !(l.diaria > 0 && !l.pagamento);
@@ -110,21 +125,34 @@ export default function NovaFicha() {
   const navegar = useNavigate();
   const isMobile = useIsMobile();
   const nivel = useNivel();
+  const permissoes = usePermissoes();
+  const [edicaoBarrada, setEdicaoBarrada] = useState<string | null>(null);
   const usuarioId = useUsuario()?.id;
   const fichas = useFichas((s) => s.fichas);
   const todasUnidades = useUnidades((s) => s.unidades);
   const manobristasDisponiveis = useManobristas((s) => s.manobristas);
-  const podeConfirmar = nivel === 'Gerente' || nivel === 'Proprietário';
+  /** Marcar a diária como paga na ficha: Gerente só se o Proprietário liberou "Pagar manobristas". */
+  const podeConfirmar = nivel === 'Proprietário' || (nivel === 'Gerente' && permissoes.pagarManobristas);
+  /** Sem "ver valores": digita dinheiro, cartão e Pix, mas a prévia de totais e saldo fica escondida. */
+  const verTotais = permissoes.verValores;
+  /** Com limite de dias: vale hoje − N, mais o turno da noite do dia anterior (hoje − N − 1). */
+  const dataMinima = !id && permissoes.diasFichasPassadas !== null ? somarDias(hojeIso(), -(permissoes.diasFichasPassadas + 1)) : undefined;
   const podeCadastrarPix = nivel === 'Proprietário';
+  /** O operador só pode "Deixar para conferência": já vem marcado e o campo nem aparece para ele. */
+  const pagamentoPadrao = podeConfirmar ? '' : 'CONFERIR';
   const pagina = useRef<HTMLElement>(null);
 
   const [emEdicao, setEmEdicao] = useState<Ficha | null>(null);
   const [etapa, setEtapa] = useState(0);
+  const [inicioControle, setInicioControle] = useState<string | null>(null);
+  useEffect(() => { void fichasServico.inicioControleDiarias().then(setInicioControle); }, []);
   const [novoManobristaAberto, setNovoManobristaAberto] = useState(false);
   const [enviado, setEnviado] = useState(false);
   const [salvando, setSalvando] = useState(false);
+  /** Trava síncrona: dois toques rápidos em "Lançar" não podem salvar duas vezes (o estado só muda no próximo render). */
+  const salvandoAgora = useRef(false);
   const [rolarParaErro, setRolarParaErro] = useState(0);
-  const [equipe, setEquipe] = useState<LinhaEquipe[]>(() => [novaLinha(false)]);
+  const [equipe, setEquipe] = useState<LinhaEquipe[]>(() => [novaLinha(pagamentoPadrao)]);
   const [despesas, setDespesas] = useState<LinhaDespesa[]>([]);
 
   /** A numeração final precisa cobrir a inicial mais as fichas canceladas. */
@@ -160,8 +188,8 @@ export default function NovaFicha() {
       return;
     }
     setEmEdicao(ficha);
-    setEquipe(ficha.manobristas.map((m) => novaLinha(true, m.manobristaId, m.diaria, m.modalidade)));
-    setDespesas(ficha.despesasAdicionais.map((d) => ({ chave: proximaChave++, descricao: d.descricao, valor: d.valor })));
+    setEquipe(ficha.manobristas.map((m) => novaLinha('CONFERIR', m.manobristaId, m.diaria, m.modalidade)));
+    setDespesas((ficha.despesasAdicionais ?? []).map((d) => ({ chave: proximaChave++, descricao: d.descricao, valor: d.valor })));
     f.resetar({
       unidadeId: ficha.unidadeId, data: ficha.data, turno: ficha.turno,
       fichaInicio: ficha.fichaInicio, fichaFim: ficha.fichaFim, fichasCanceladas: ficha.fichasCanceladas,
@@ -173,6 +201,10 @@ export default function NovaFicha() {
   }, [id]);
 
   const unidades = todasUnidades.filter((u) => u.ativa !== false || u.id === emEdicao?.unidadeId);
+  /** Sem unidade liberada não há como lançar: explica já na abertura, em vez de um seletor vazio ("Nada encontrado"). */
+  const semUnidade = !emEdicao && !id && unidades.length === 0;
+  /** Linha nova da equipe com a situação inicial certa para quem está lançando. */
+  const linhaNova = (manobristaId: number | null = null) => novaLinha(emEdicao ? 'CONFERIR' : pagamentoPadrao, manobristaId);
 
   /* ----------------------------------------------------------------- */
   /* Rascunho no aparelho                                               */
@@ -210,7 +242,9 @@ export default function NovaFicha() {
     if (!rascunho) return;
     const d = rascunho.dados;
     f.resetar({ ...vazio(), ...d.campos });
-    setEquipe(d.equipe.length ? d.equipe.map((l) => ({ ...l, chave: proximaChave++ })) : [novaLinha(!!emEdicao)]);
+    setEquipe(d.equipe.length
+      ? d.equipe.map((l) => ({ ...l, pagamento: l.pagamento || (emEdicao ? 'CONFERIR' : pagamentoPadrao), chave: proximaChave++ }))
+      : [linhaNova()]);
     setDespesas(d.despesas.map((x) => ({ ...x, chave: proximaChave++ })));
     setEtapa(Math.min(Math.max(0, d.etapa), ETAPAS.length - 1));
     setSalvoEm(rascunho.salvoEm);
@@ -295,10 +329,14 @@ export default function NovaFicha() {
     ['valorDinheiro', 'valorCartao', 'valorPix', 'valorInicialCaixa', 'valorFinalCaixa', 'observacoes', 'taxaMaquininha'],
   ];
 
+  /** Ficha nova com data que ainda não chegou: salva, mas a diária só vai para a conferência quando a data chegar. */
+  const dataFutura = !emEdicao && /^\d{4}-\d{2}-\d{2}$/.test(v.data ?? '') && v.data > hojeIso();
+  const pagoComDataFutura = (l: LinhaEquipe) => dataFutura && PAGO_NO_DIA.has(l.pagamento);
+
   function etapaValida(indice: number): boolean {
     const camposOk = (CAMPOS_DA_ETAPA[indice] ?? []).every((campo) => !f.erros[campo]);
     if (indice === 1) return camposOk && !f.erros._form; // depende do validador cruzado
-    if (indice === 2) return equipe.every(linhaEquipeValida) && !manobristaRepetido;
+    if (indice === 2) return equipe.every(linhaEquipeValida) && !manobristaRepetido && !equipe.some(pagoComDataFutura);
     if (indice === 3) return camposOk && despesas.every(linhaDespesaValida);
     return camposOk;
   }
@@ -357,8 +395,9 @@ export default function NovaFicha() {
     const alvo = `[data-linha="${linha.chave}"] `;
     const nome = manobristasDisponiveis.find((m) => m.id === linha.manobristaId)?.nome;
     if (linha.manobristaId === null) bloqueio('Falta escolher o manobrista.', `${alvo}:is(button, select, input)`, 2, exibido);
-    else if (linha.diaria === null || linha.diaria < 0) bloqueio(`Informe o custo de ${nome ?? 'um manobrista'}.`, `${alvo}input[type="number"]`, 2, false);
+    else if (linha.diaria === null || linha.diaria < 0) bloqueio(`Informe o custo de ${nome ?? 'um manobrista'}.`, `${alvo}.linha__valor input`, 2, false);
     else if (!emEdicao && linha.diaria > 0 && !linha.pagamento) bloqueio(textoSemForma(nome ?? 'um manobrista'), `${alvo}.linha__pagamento :is(button, select)`, 2, exibido);
+    else if (pagoComDataFutura(linha)) bloqueio(TEXTO_PAGO_DATA_FUTURA, `${alvo}.linha__pagamento :is(button, select)`, 2, true);
   });
   if (manobristaRepetido) bloqueio('O mesmo manobrista foi escolhido mais de uma vez.', '.linha--equipe :is(button, select)', 2, true);
   (['valorDinheiro', 'valorCartao', 'valorPix', 'valorInicialCaixa', 'valorFinalCaixa', 'taxaMaquininha', 'observacoes'] as (keyof CamposFicha)[])
@@ -367,15 +406,23 @@ export default function NovaFicha() {
   if (despesas.some((d) => !linhaDespesaValida(d))) bloqueio('Complete a descrição e o valor de cada despesa.', '.linha--despesa input', 3, false);
 
   const avisosFala: MotivoFicha[] = [];
+  const textoForaDoControle = !emEdicao
+    ? avisoDiariasForaDoControle(v.data ?? '', inicioControle, equipe.some((l) => l.manobristaId !== null && (l.diaria ?? 0) > 0))
+    : null;
+  if (textoForaDoControle) avisosFala.push({ texto: textoForaDoControle, campo: '#data', etapa: 2, bloqueia: false, anunciar: false });
   const mostrarAvisosDeValor = tocouRecebimento || enviado || noResumoDoCelular;
   if (mostrarAvisosDeValor && totalCarros > 0 && !recebeuAlgo) {
     avisosFala.push({ texto: textoSemRecebimento(totalCarros), campo: '[name="valorDinheiro"]', etapa: 3, bloqueia: false });
   }
-  if (mostrarAvisosDeValor && saldoFinal < 0) {
+  if (verTotais && mostrarAvisosDeValor && saldoFinal < 0) {
     avisosFala.push({ texto: textoSaldo(saldoFinal), campo: '[name="valorDinheiro"]', etapa: 3, bloqueia: false, anunciar: false });
   }
   // Data antiga ou no futuro: só na ficha nova (editar uma ficha antiga é normal).
-  const textoData = !emEdicao && v.data && !f.erros.data ? avisoDaData(v.data, hojeIso()) : null;
+  const avisoData = !emEdicao && v.data && !f.erros.data ? avisoDaData(v.data, hojeIso()) : null;
+  // Data futura: o servidor aceita (a diária entra na conferência quando a data chegar); só "pago no dia" é recusado.
+  const textoData = avisoData && dataFutura
+    ? `${avisoData} Se estiver certa, pode lançar: a diária vai para a conferência quando a data chegar.`
+    : avisoData;
   if (textoData) avisosFala.push({ texto: textoData, campo: '#data', etapa: 0, bloqueia: false });
   if (f.tocados.fichaInicio && !f.erros.fichaInicio && ultimaDaUnidade && nomeUnidadeAtual && v.fichaInicio !== null && ultimaDaUnidade.fichaFim !== v.fichaInicio) {
     avisosFala.push({ texto: textoTicketAnterior(nomeUnidadeAtual, ultimaDaUnidade.fichaFim), campo: '[name="fichaInicio"]', etapa: 1, bloqueia: false });
@@ -411,6 +458,7 @@ export default function NovaFicha() {
 
   async function lancar(evento: FormEvent) {
     evento.preventDefault();
+    if (salvandoAgora.current) return;
     setEnviado(true);
     if (!podeLancar || erroDuplicada) {
       f.tocarTodos();
@@ -443,21 +491,30 @@ export default function NovaFicha() {
       totalLiquido: saldoFinal,
     };
 
+    salvandoAgora.current = true;
     setSalvando(true);
     try {
       if (emEdicao) await fichasServico.atualizar({ ...dados, id: emEdicao.id });
       else await fichasServico.adicionar(dados);
     } catch (erro) {
+      // Diárias já reconhecidas: o proprietário pode seguir pelo "Corrigir data".
+      if (emEdicao && nivel === 'Proprietário' && erro instanceof ErroHttp && erro.status === 409) {
+        setEdicaoBarrada(mensagemDeErro(erro));
+        return;
+      }
       // O rascunho continua no aparelho: nada do que foi digitado se perde.
       avisos.erro(erro, 'Não foi possível lançar agora. Os dados continuam salvos neste aparelho; tente de novo.');
+      reagir('erroAoSalvar');
       return;
     } finally {
+      salvandoAgora.current = false;
       setSalvando(false);
     }
     if (usuarioId !== undefined) descartarRascunho(usuarioId, fichaIdRascunho);
     setPodeGravar(false);
-    // Operador: o recado do Perdidinho no topo de Fichas (fala 12) substitui o aviso.
-    if (emEdicao || nivel !== 'Operador') avisos.sucesso(emEdicao ? 'Ficha atualizada.' : 'Ficha lançada.');
+    // Ficha nova: o único retorno é o recado do Perdidinho em Fichas (fala 12), para todos os níveis (nada de dois avisos juntos).
+    if (emEdicao) avisos.sucesso('Ficha atualizada.');
+    reagir('fichaLancada');
     navegar('/app/fichas');
   }
 
@@ -465,6 +522,15 @@ export default function NovaFicha() {
 
   /** Campo numérico ligado ao formulário principal. */
   const numero = (nome: keyof CamposFicha) => ({ ...f.numero(nome), className: classe(nome) });
+
+  /** Campo de dinheiro ligado ao formulário principal: guarda number (ou null), o mesmo enviado à API. */
+  const dinheiro = (nome: 'valorDinheiro' | 'valorCartao' | 'valorPix' | 'valorInicialCaixa' | 'valorFinalCaixa') => ({
+    name: nome,
+    valor: paraCampoDinheiro(v[nome]),
+    aoMudar: (texto: string) => f.definir(nome, doCampoDinheiro(texto)),
+    aoSair: () => f.tocar(nome),
+    invalido: invalido(nome),
+  });
 
   /* ----------------------------------------------------------------- */
   /* Cadastro rápido de manobrista                                      */
@@ -474,13 +540,20 @@ export default function NovaFicha() {
     nome: !x.nome, telefone: !telefoneValido(x.telefone), cpf: !cpfValido(x.cpf),
   }));
 
+  const [salvandoManobrista, setSalvandoManobrista] = useState(false);
+  const salvandoManobristaAgora = useRef(false);
+  const nmSujo = !!(nm.valores.nome || nm.valores.telefone || nm.valores.cpf || nm.valores.chavePix);
+
   async function salvarNovoManobrista(evento: FormEvent) {
     evento.preventDefault();
+    if (salvandoManobristaAgora.current) return;
     if (!nm.valido) {
       nm.tocarTodos();
       return;
     }
     let criadoId: number;
+    salvandoManobristaAgora.current = true;
+    setSalvandoManobrista(true);
     try {
       const { tipoPix, chavePix, ...cadastro } = nm.valores;
       const criado = await manobristasServico.salvarManobrista({
@@ -490,17 +563,27 @@ export default function NovaFicha() {
     } catch (erro) {
       avisos.erro(erro);
       return;
+    } finally {
+      salvandoManobristaAgora.current = false;
+      setSalvandoManobrista(false);
     }
     // Aproveita a primeira linha vazia da equipe, se houver.
     setEquipe((lista) => {
       const vaga = lista.find((l) => l.manobristaId == null);
-      return vaga ? lista.map((l) => (l === vaga ? { ...l, manobristaId: criadoId } : l)) : [...lista, novaLinha(!!emEdicao, criadoId)];
+      return vaga ? lista.map((l) => (l === vaga ? { ...l, manobristaId: criadoId } : l)) : [...lista, linhaNova(criadoId)];
     });
     nm.resetar({ nome: '', telefone: '', cpf: '', tipoPix: 'CPF', chavePix: '' });
     setNovoManobristaAberto(false);
   }
 
   const mostrar = (indice: number) => !isMobile || etapa === indice;
+
+  /** "Rascunho salvo às HH:MM": ao lado do título/etapa, com o espaço sempre reservado (nada empurra o formulário). */
+  const rascunhoSalvo = (
+    <p className="rascunho-salvo" role="status" aria-live="polite">
+      {salvoEm && !rascunho && <><Icone nome="check" tamanho={14} /> Salvo neste aparelho às {dataHora(salvoEm, 'dd/MM HH:mm').slice(6)}</>}
+    </p>
+  );
 
   return (
     <pf-nova-ficha ref={pagina}>
@@ -518,21 +601,31 @@ export default function NovaFicha() {
             </div>
           </div>
         )}
-        {salvoEm && !rascunho && (
-          <p className="rascunho-salvo" role="status" aria-live="polite">
-            <Icone nome="check" tamanho={14} /> Rascunho salvo neste aparelho às {dataHora(salvoEm, 'dd/MM HH:mm').slice(6)}
-          </p>
+        {semUnidade && (
+          <div className="sem-unidade" role="alert">
+            <Icone nome="unidades" tamanho={18} />
+            {nivel === 'Proprietário' ? (
+              <p>Nenhuma unidade ativa cadastrada. <Link to="/app/unidades">Cadastre a primeira em Unidades</Link> para lançar fichas.</p>
+            ) : (
+              <p>Você ainda não tem unidade liberada. Peça ao dono para liberar em Usuários.</p>
+            )}
+          </div>
         )}
         {!isMobile ? (
           <CabecalhoPagina titulo={emEdicao ? 'Editar ficha' : 'Nova ficha'}
-            subtitulo={emEdicao ? 'Corrija os dados do fechamento' : 'Lance o fechamento do dia'} />
+            subtitulo={emEdicao ? 'Corrija os dados do fechamento' : 'Lance o fechamento do dia'}>
+            {rascunhoSalvo}
+          </CabecalhoPagina>
         ) : (
           /* Stepper mobile */
           <div className="stepper">
             <div className="stepper__barra" role="progressbar" aria-label="Progresso da ficha" aria-valuenow={etapa + 1} aria-valuemin={1} aria-valuemax={ETAPAS.length}>
               {ETAPAS.map((e, i) => <span key={e.titulo} className={`stepper__seg${i <= etapa ? ' stepper__seg--ativo' : ''}`} />)}
             </div>
-            <p className="stepper__contador">Etapa {etapa + 1} de {ETAPAS.length}</p>
+            <div className="stepper__linha">
+              <p className="stepper__contador">Etapa {etapa + 1} de {ETAPAS.length}</p>
+              {rascunhoSalvo}
+            </div>
             <h1 className="stepper__titulo">{ETAPAS[etapa].titulo}</h1>
             <p className="stepper__sub">{ETAPAS[etapa].subtitulo}</p>
           </div>
@@ -557,7 +650,7 @@ export default function NovaFicha() {
                   </div>
                   <div className="pf-field">
                     <label className="pf-label" htmlFor="data">Data</label>
-                    <Calendario><input id="data" type="date" {...f.campo('data')} className={classe('data')} /></Calendario>
+                    <Calendario><input id="data" type="date" min={dataMinima} {...f.campo('data')} className={classe('data')} /></Calendario>
                     {invalido('data') && <span className="pf-error">Informe a data.</span>}
                   </div>
                   <div className="pf-field">
@@ -608,7 +701,9 @@ export default function NovaFicha() {
             {mostrar(2) && (
               <section className="pf-card secao">
                 {!isMobile && <h2 className="secao__titulo">3. Manobristas</h2>}
-                <p className="secao__vazio equipe__orientacao">Escolha a modalidade e informe o custo em reais.</p>
+                <p className="secao__vazio equipe__orientacao">
+                  Escolha a modalidade e informe o custo em reais.{!emEdicao && !podeConfirmar && ' O pagamento fica para a conferência do gerente.'}
+                </p>
 
                 {equipe.map((linha) => {
                   const mostrarErros = linha.tocada || enviado;
@@ -634,20 +729,21 @@ export default function NovaFicha() {
                         </CampoSelecao>
                       </label>
 
-                      <label className="pf-field linha__valor">
-                        <span className="pf-label">Custo informado (R$)</span>
-                        <input className="pf-input" type="number" min={0} step={0.01} inputMode="decimal"
-                          value={linha.diaria ?? ''} onChange={(e) => alterarLinha(linha.chave, { diaria: e.target.value === '' ? null : Number(e.target.value) })} />
-                      </label>
+                      <div className="pf-field linha__valor">
+                        <label className="pf-label" htmlFor={`custo-${linha.chave}`}>Custo informado (R$)</label>
+                        <CampoDinheiro id={`custo-${linha.chave}`} valor={paraCampoDinheiro(linha.diaria)}
+                          aoMudar={(texto) => alterarLinha(linha.chave, { diaria: doCampoDinheiro(texto) })} />
+                      </div>
 
-                      {!emEdicao && (linha.diaria ?? 0) > 0 && (
+                      {!emEdicao && podeConfirmar && (linha.diaria ?? 0) > 0 && (
                         <label className="pf-field linha__pagamento">
                           <span className="pf-label">Situação do pagamento</span>
                           <CampoSelecao className="pf-select" value={linha.pagamento} onChange={(e) => alterarLinha(linha.chave, { pagamento: e.target.value })}>
                             <option value="" disabled>Selecione a situação</option>
-                            {podeConfirmar && (
+                            {podeConfirmar && <option value="PENDENTE">Falta pagar</option>}
+                            {/* Data futura: não dá para registrar pagamento ainda (só aparece se já estava escolhido, para explicar o erro). */}
+                            {podeConfirmar && (!dataFutura || PAGO_NO_DIA.has(linha.pagamento)) && (
                               <>
-                                <option value="PENDENTE">Falta pagar</option>
                                 <option value="PIX">Pago no dia · Pix</option>
                                 <option value="DINHEIRO">Pago no dia · Dinheiro</option>
                                 <option value="TRANSFERENCIA">Pago no dia · Transferência</option>
@@ -657,6 +753,7 @@ export default function NovaFicha() {
                             <option value="CONFERIR">Deixar para conferência</option>
                           </CampoSelecao>
                           {(linha.diaria ?? 0) > 0 && !linha.pagamento && mostrarErros && <span className="pf-error">Informe se o custo foi pago.</span>}
+                          {pagoComDataFutura(linha) && <span className="pf-error">{TEXTO_PAGO_DATA_FUTURA}</span>}
                         </label>
                       )}
                       <button type="button" className="linha__remover linha__remover--equipe" aria-label="Remover manobrista"
@@ -668,9 +765,10 @@ export default function NovaFicha() {
                 })}
 
                 {manobristaRepetido && <p className="pf-error secao__aviso">O mesmo manobrista foi escolhido mais de uma vez.</p>}
+                {textoForaDoControle && <p className="secao__vazio secao__aviso" role="status">{textoForaDoControle} A marcação de pagamento não gera pagamento nessa data.</p>}
 
                 <div className="secao__links">
-                  <button type="button" className="pf-link-btn" onClick={() => setEquipe((l) => [...l, novaLinha(!!emEdicao)])}>+ Adicionar Manobrista</button>
+                  <button type="button" className="pf-link-btn" onClick={() => setEquipe((l) => [...l, linhaNova()])}>+ Adicionar Manobrista</button>
                   <button type="button" className="pf-link-btn" onClick={() => setNovoManobristaAberto(true)}>+ Novo Manobrista</button>
                 </div>
                 <p className="secao__total">Custo total da equipe: <strong>{moeda(totalDiarias)}</strong></p>
@@ -685,30 +783,34 @@ export default function NovaFicha() {
                   <div className="grid grid--3">
                     <div className="pf-field">
                       <label className="pf-label" htmlFor="dinheiro">Valor em Dinheiro (R$)</label>
-                      <input id="dinheiro" min={0} step={0.01} inputMode="decimal" placeholder="0,00" {...numero('valorDinheiro')} />
+                      <CampoDinheiro id="dinheiro" {...dinheiro('valorDinheiro')} />
                     </div>
                     <div className="pf-field">
                       <label className="pf-label" htmlFor="cartao">Valor em Cartão (R$)</label>
-                      <input id="cartao" min={0} step={0.01} inputMode="decimal" placeholder="0,00" {...numero('valorCartao')} />
+                      <CampoDinheiro id="cartao" {...dinheiro('valorCartao')} />
                     </div>
                     <div className="pf-field">
                       <label className="pf-label" htmlFor="recebimento-pix">Valor em Pix (R$)</label>
-                      <input id="recebimento-pix" min={0} step={0.01} inputMode="decimal" placeholder="0,00" {...numero('valorPix')}
-                        aria-invalid={pixInvalido} aria-describedby={pixInvalido ? 'recebimento-pix-erro' : undefined} />
+                      <CampoDinheiro id="recebimento-pix" {...dinheiro('valorPix')} invalido={pixInvalido}
+                        aria-describedby={pixInvalido ? 'recebimento-pix-erro' : undefined} />
                       {pixInvalido && <span id="recebimento-pix-erro" className="pf-error">Informe um valor entre zero e R$ 9.999.999.999,99 com até dois decimais.</span>}
                     </div>
                     <div className="pf-field">
                       <label className="pf-label" htmlFor="taxa">Taxa da maquininha (%)</label>
                       <input id="taxa" min={0} max={100} step={0.01} inputMode="decimal" {...numero('taxaMaquininha')} />
                     </div>
-                    <div className="pf-field">
-                      <label className="pf-label" htmlFor="taxaDesc">Taxa descontada</label>
-                      <input id="taxaDesc" className="pf-input" type="text" readOnly value={moeda(taxaDescontada)} />
-                    </div>
-                    <div className="pf-field">
-                      <label className="pf-label" htmlFor="liqCartao">Valor líquido cartão</label>
-                      <input id="liqCartao" className="pf-input" type="text" readOnly value={moeda(liquidoCartao)} />
-                    </div>
+                    {verTotais && (
+                      <>
+                        <div className="pf-field">
+                          <label className="pf-label" htmlFor="taxaDesc">Taxa descontada</label>
+                          <input id="taxaDesc" className="pf-input" type="text" readOnly value={moeda(taxaDescontada)} />
+                        </div>
+                        <div className="pf-field">
+                          <label className="pf-label" htmlFor="liqCartao">Valor líquido cartão</label>
+                          <input id="liqCartao" className="pf-input" type="text" readOnly value={moeda(liquidoCartao)} />
+                        </div>
+                      </>
+                    )}
                   </div>
                 </section>
 
@@ -717,12 +819,12 @@ export default function NovaFicha() {
                   <div className="grid grid--3">
                     <div className="pf-field">
                       <label className="pf-label" htmlFor="abertura-caixa">Caixa inicial (R$, opcional)</label>
-                      <input id="abertura-caixa" min={0} step={0.01} inputMode="decimal" {...numero('valorInicialCaixa')} />
+                      <CampoDinheiro id="abertura-caixa" {...dinheiro('valorInicialCaixa')} placeholder="" />
                       {invalido('valorInicialCaixa') && <span className="pf-error">Informe um valor válido com até dois decimais.</span>}
                     </div>
                     <div className="pf-field">
                       <label className="pf-label" htmlFor="fechamento-caixa">Caixa final (R$, opcional)</label>
-                      <input id="fechamento-caixa" min={0} step={0.01} inputMode="decimal" {...numero('valorFinalCaixa')} />
+                      <CampoDinheiro id="fechamento-caixa" {...dinheiro('valorFinalCaixa')} placeholder="" />
                       {invalido('valorFinalCaixa') && <span className="pf-error">Informe um valor válido com até dois decimais.</span>}
                     </div>
                   </div>
@@ -738,7 +840,7 @@ export default function NovaFicha() {
                   {isMobile && <h2 className="secao__titulo secao__titulo--sub">Despesas adicionais</h2>}
                   {despesas.length === 0 && <p className="secao__vazio">Nenhuma despesa lançada neste dia.</p>}
                   {despesas.map((d, i) => (
-                    <div key={d.chave} className="linha">
+                    <div key={d.chave} className="linha linha--despesa">
                       <div className="pf-field linha__principal">
                         {i === 0 && <span className="pf-label">Descrição</span>}
                         <input className="pf-input" type="text" placeholder="Ex.: lavagem da calçada" aria-label="Descrição"
@@ -746,8 +848,8 @@ export default function NovaFicha() {
                       </div>
                       <div className="pf-field linha__valor">
                         {i === 0 && <span className="pf-label">Valor (R$)</span>}
-                        <input className="pf-input" type="number" min={0} step={0.01} inputMode="decimal" placeholder="0,00" aria-label="Valor"
-                          value={d.valor ?? ''} onChange={(e) => alterarDespesa(d.chave, { valor: e.target.value === '' ? null : Number(e.target.value) })} />
+                        <CampoDinheiro id={`despesa-valor-${d.chave}`} aria-label="Valor (R$)" valor={paraCampoDinheiro(d.valor)}
+                          aoMudar={(texto) => alterarDespesa(d.chave, { valor: doCampoDinheiro(texto) })} />
                       </div>
                       <button type="button" className={`linha__remover${i === 0 ? ' linha__remover--alinhado' : ''}`} aria-label="Remover despesa"
                         onClick={() => setDespesas((lista) => lista.filter((x) => x.chave !== d.chave))}>
@@ -784,6 +886,8 @@ export default function NovaFicha() {
             <aside className={`resumo${isMobile ? ' resumo--mobile' : ''}`}>
               <div className="pf-card resumo__card">
                 <h2 className="resumo__titulo">Resumo Final</h2>
+                {verTotais ? (
+                <>
                 <dl className="resumo__lista">
                   <div><dt>Total Dinheiro</dt><dd>{moeda(v.valorDinheiro ?? 0)}</dd></div>
                   <div><dt>Total Cartão líquido</dt><dd>{moeda(liquidoCartao)}</dd></div>
@@ -796,6 +900,22 @@ export default function NovaFicha() {
                   <span>= Saldo final</span>
                   <strong className={saldoFinal < 0 ? 'pf-money--neg' : 'pf-money--pos'}>{moeda(saldoFinal)}</strong>
                 </div>
+                </>
+                ) : (
+                  <>
+                    <dl className="resumo__lista">
+                      <div><dt>Custo da equipe</dt><dd>{moeda(totalDiarias)}</dd></div>
+                    </dl>
+                    <p className="resumo__oculto">Os totais e o saldo ficam com a gestão. Confira os valores digitados e lance a ficha.</p>
+                  </>
+                )}
+
+                {/* O botão vem ANTES da fala: o balão que aparece ao tentar lançar não muda a posição do botão. */}
+                {!isMobile && (
+                  <button type="submit" className="pf-btn pf-btn--primary pf-btn--block resumo__acao" disabled={salvando || semUnidade} aria-busy={salvando || undefined}>
+                    {salvando ? 'Salvando…' : emEdicao ? 'Salvar alterações' : 'Lançar Ficha'}
+                  </button>
+                )}
 
                 {falaFicha && (
                   <div className="resumo__fala">
@@ -803,14 +923,6 @@ export default function NovaFicha() {
                       reduzirMovimento={reduzido()} anunciar={falaFicha.primeiro.anunciar !== false} texto={falaFicha.texto}
                       acao={falaFicha.primeiro.campo ? { rotulo: 'Ir para o campo', aoClicar: () => irParaCampo(falaFicha.primeiro) } : undefined} />
                   </div>
-                )}
-
-                {!isMobile && (
-                  <>
-                    <button type="submit" className="pf-btn pf-btn--primary pf-btn--block resumo__acao" disabled={salvando}>
-                      {emEdicao ? 'Salvar alterações' : 'Lançar Ficha'}
-                    </button>
-                  </>
                 )}
               </div>
             </aside>
@@ -832,9 +944,9 @@ export default function NovaFicha() {
                 <Icone nome="avancar" tamanho={16} />
               </button>
             ) : (
-              <button type="submit" className="pf-btn pf-btn--primary nav-etapas__principal" disabled={salvando}>
-                {emEdicao ? 'Salvar' : 'Lançar ficha'}
-                <Icone nome="check" tamanho={16} />
+              <button type="submit" className="pf-btn pf-btn--primary nav-etapas__principal" disabled={salvando || semUnidade} aria-busy={salvando || undefined}>
+                {salvando ? 'Salvando…' : emEdicao ? 'Salvar' : 'Lançar ficha'}
+                {!salvando && <Icone nome="check" tamanho={16} />}
               </button>
             )}
           </div>
@@ -843,7 +955,7 @@ export default function NovaFicha() {
 
       {/* Cadastro rápido de manobrista */}
       {novoManobristaAberto && (
-        <Modal titulo="Novo manobrista" aoFechar={() => setNovoManobristaAberto(false)}>
+        <Modal titulo="Novo manobrista" sujo={nmSujo && !salvandoManobrista} aoFechar={() => setNovoManobristaAberto(false)}>
           <form className="modal-form" onSubmit={salvarNovoManobrista} noValidate>
             <div className="pf-field">
               <label className="pf-label" htmlFor="nm-nome">Nome</label>
@@ -874,10 +986,18 @@ export default function NovaFicha() {
             )}
             <div className="modal-form__acoes">
               <button type="button" className="pf-btn pf-btn--ghost" onClick={() => setNovoManobristaAberto(false)}>Cancelar</button>
-              <button type="submit" className="pf-btn pf-btn--primary">Salvar</button>
+              <button type="submit" className="pf-btn pf-btn--primary" disabled={salvandoManobrista} aria-busy={salvandoManobrista || undefined}>
+                {salvandoManobrista ? 'Salvando…' : 'Salvar'}
+              </button>
             </div>
           </form>
         </Modal>
+      )}
+      {edicaoBarrada && emEdicao && (
+        <Confirmar titulo="Não foi possível salvar" rotuloConfirmar="Corrigir data"
+          mensagem={`${edicaoBarrada} Como proprietário, você pode corrigir a data da ficha.`}
+          aoConfirmar={() => navegar(`/app/fichas?detalhe=${emEdicao.id}&corrigir=1`)}
+          aoCancelar={() => setEdicaoBarrada(null)} />
       )}
     </pf-nova-ficha>
   );

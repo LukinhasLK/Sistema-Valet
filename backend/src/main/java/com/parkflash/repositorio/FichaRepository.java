@@ -19,6 +19,10 @@ public interface FichaRepository extends JpaRepository<Ficha, Long> {
 
     List<Ficha> findByUnidadeIdInOrderByDataDescIdDesc(Collection<Long> ids);
 
+    List<Ficha> findByDataGreaterThanEqualOrderByDataDescIdDesc(LocalDate inicio);
+
+    List<Ficha> findByUnidadeIdInAndDataGreaterThanEqualOrderByDataDescIdDesc(Collection<Long> ids, LocalDate inicio);
+
     List<Ficha> findByUnidadeIdInAndDataBetweenOrderByDataDescIdDesc(Collection<Long> ids, LocalDate inicio, LocalDate fim);
 
     List<Ficha> findByDataBetweenOrderByDataDescIdDesc(LocalDate inicio, LocalDate fim);

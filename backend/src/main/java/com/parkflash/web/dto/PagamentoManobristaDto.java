@@ -22,8 +22,10 @@ public final class PagamentoManobristaDto {
     public record Pagina<T>(List<T> itens, long total, int pagina, int tamanho) {}
     public record Candidato(long fichaId, long manobristaId, String manobrista, String unidade, long unidadeId,
                             LocalDate data, String turno, BigDecimal custo) {}
+    /** @param valor mesmo teto da diária na ficha (R$ 10.000 por manobrista e turno): acima disso é erro de digitação. */
     public record Reconhecimento(@NotNull @Positive Long manobristaId,
-                                 @NotNull @Positive @Digits(integer = 10, fraction = 2) BigDecimal valor,
+                                 @NotNull @Positive @Digits(integer = 8, fraction = 2)
+                                 @DecimalMax(value = "10000.00", message = "não pode passar de R$ 10.000 por turno") BigDecimal valor,
                                  @NotNull @Positive @Digits(integer = 10, fraction = 2) BigDecimal custoConferido,
                                  @NotNull LocalDate dataConferida, @NotBlank @Size(max = 10) String turnoConferido,
                                  @NotNull @Positive Long unidadeConferida) {}

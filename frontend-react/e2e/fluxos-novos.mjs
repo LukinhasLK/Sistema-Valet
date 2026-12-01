@@ -90,14 +90,49 @@ try {
   await p.goto(`${BASE}/app/eventos`, { waitUntil: 'networkidle0' }); await esp(500);
   ok('Eventos abre no calendário do mês', !!(await p.$('pf-calendario-agenda .cal__grade')) && (await p.$$('pf-calendario-agenda .dia')).length === 42);
   await clicar(p, 'Evento neste dia'); await esp(500);
-  const inicioNovo = await p.$eval('pf-modal input[type="datetime-local"]', (e) => e.value).catch(() => '');
+  const inicioNovo = await p.$eval('pf-modal input[name="inicio"]', (e) => e.value).catch(() => '');
   ok('"Evento neste dia" abre o formulário com a data do dia', /^[0-9]{4}-[0-9]{2}-[0-9]{2}T08:00$/.test(inicioNovo), inicioNovo);
   await p.keyboard.press('Escape'); await esp(400);
   const diaAlvo = await p.$eval('pf-calendario-agenda .dia:not(.dia--fora)', (b) => b.getAttribute('data-dia'));
   await p.click(`pf-calendario-agenda [data-dia="${diaAlvo}"]`); await esp(500);
-  const inicioClique = await p.$eval('pf-modal input[type="datetime-local"]', (e) => e.value).catch(() => '');
+  const inicioClique = await p.$eval('pf-modal input[name="inicio"]', (e) => e.value).catch(() => '');
   ok('Clicar no dia abre o cadastro com a data', inicioClique === `${diaAlvo}T08:00`, `${diaAlvo} → ${inicioClique}`);
   await p.keyboard.press('Escape'); await esp(400);
+  // Seletor de data e hora + detalhe de leitura (escala 22:00 -> 06:00)
+  const valorCampo = (n) => p.$eval(`pf-modal input[name="${n}"]`, (e) => e.value).catch(() => '');
+  const digitarHora = async (rotulo, texto) => { await p.click(`pf-modal input[aria-label="${rotulo}"]`, { clickCount: 3 }); await p.keyboard.type(texto); await p.keyboard.press('Tab'); await esp(150); };
+  await p.goto(`${BASE}/app/escalas`, { waitUntil: 'networkidle0' }); await esp(500);
+  await clicar(p, 'Escala neste dia'); await esp(500);
+  ok('Escala nova: fim sugerido é início + 8h', (await valorCampo('fim')).endsWith('T16:00'), await valorCampo('fim'));
+  await digitarHora('Hora de início', '2200');
+  ok('Escala: fim acompanha o início (22:00 -> 06:00 do dia seguinte)', (await valorCampo('inicio')).endsWith('T22:00') && (await valorCampo('fim')).endsWith('T06:00'), `${await valorCampo('inicio')} -> ${await valorCampo('fim')}`);
+  ok('Escala: chip "+1 dia" e legenda aparecem', (await p.$eval('pf-modal .pf-sdh__chip', (e) => e.textContent).catch(() => '')) === '+1 dia' && !!(await p.$('pf-modal .pf-sdh__legenda span')));
+  await p.click('pf-modal input[aria-label="Hora de fim"]'); await esp(200);
+  ok('Lista de horas abre como listbox com 48 opções', (await p.$$('[role=listbox][aria-label="Hora de fim"] [role=option]')).length === 48);
+  await p.keyboard.press('Escape'); await esp(200);
+  ok('Esc fecha a lista sem fechar o formulário', !(await p.$('[role=listbox][aria-label="Hora de fim"]')) && !!(await p.$('pf-modal input[name="fim"]')));
+  const unidadeNome = await p.$eval('pf-modal select[name="unidade"] option:not([disabled]):not([value=""])', (o) => o.textContent.trim());
+  if (!(await p.$eval('pf-modal select[name="unidade"]', (x) => x.value))) {
+    await p.click('pf-modal .pf-field:has(select[name="unidade"]) button[aria-haspopup=listbox]'); await esp(250);
+    await p.evaluate((o) => [...document.querySelectorAll('[role=option]')].find((x) => x.textContent.trim() === o)?.click(), unidadeNome); await esp(300);
+  }
+  await p.type('pf-modal input[name="responsavel"]', 'Teste Noturno');
+  await p.click('pf-modal fieldset.papeis input[type="checkbox"]');
+  await clicar(p, 'Salvar escala'); await esp(900);
+  ok('Escala 22:00 -> 06:00 (+1 dia) salva', !(await p.$('pf-modal input[name="inicio"]')), await p.$eval('pf-modal [role=alert]', (e) => e.textContent).catch(() => ''));
+  await p.waitForSelector('.cal__item', { timeout: 4000 }).catch(() => {});
+  const abriuItem = await p.evaluate(() => { const b = [...document.querySelectorAll('.cal__item')].find((x) => x.textContent.includes('Teste Noturno')) ?? document.querySelector('.cal__item'); b?.click(); return !!b; });
+  await esp(600);
+  ok('Clicar na escala abre o detalhe (não o formulário), com ?detalhe= e botão Editar',
+    abriuItem && !!(await p.$('pf-modal .agd')) && !(await p.$('pf-modal input[name="inicio"]')) && p.url().includes('detalhe=') && !!(await p.$('pf-modal button[data-acao="editar"]')), p.url());
+  await p.click('pf-modal button[data-acao="editar"]'); await esp(500);
+  ok('Editar abre o formulário com o novo seletor', !!(await p.$('pf-modal input[name="inicio"]')) && (await valorCampo('inicio')).endsWith('T22:00'), await valorCampo('inicio'));
+  await p.keyboard.press('Escape'); await esp(500);
+  ok('Esc no formulário volta ao detalhe', !!(await p.$('pf-modal .agd')));
+  await p.keyboard.press('Escape'); await esp(500);
+  ok('Esc no detalhe fecha e limpa ?detalhe', !(await p.$('pf-modal')) && !p.url().includes('detalhe='), p.url());
+  ok('Sem erros de JavaScript (seletor e detalhe)', p.erros.length === 0, p.erros.join(' | '));
+  await p.goto(`${BASE}/app/eventos`, { waitUntil: 'networkidle0' }); await esp(500);
   await clicar(p, 'Lista'); await esp(400);
   ok('Alterna para a lista e guarda na URL', p.url().includes('ver=lista'), p.url());
   ok('Sem erros de JavaScript (novas funções)', p.erros.length === 0, p.erros.join(' | '));
@@ -154,41 +189,77 @@ try {
   const capturas = (await inicio.$$('img[src*="/midia/conheca/"]')).length;
   ok('No máximo 2 capturas de tela na apresentação', capturas <= 2, `${capturas}`);
 
-  // Demo interativa do "Como funciona": tudo local, sem chamar a API.
+  // Apresentação do Perdidinho em "Como funciona": rola sozinha como um vídeo, tudo local, sem chamar a API.
   const chamadasApi = [];
   const vigiar = (req) => { if (req.url().includes('/api')) chamadasApi.push(req.url()); };
   inicio.on('request', vigiar);
-  await inicio.evaluate(() => document.querySelector('#como-funciona .demo-reserva')?.scrollIntoView({ block: 'center' }));
-  await inicio.waitForSelector('.demo', { timeout: 8000 }).catch(() => {});
-  ok('Demo interativa aparece ao chegar em "Como funciona"', !!(await inicio.$('#como-funciona .demo')));
-  const passoDemo = () => inicio.$eval('.demo__palco', (e) => e.getAttribute('data-passo')).catch(() => '');
-  const tocar = async (nome) => {
-    const h = await inicio.evaluateHandle((n) => [...document.querySelectorAll('.demo button, .demo a')].find((b) => b.textContent.trim() === n), nome);
-    const el = h.asElement();
-    if (el) await el.click();
-    await esp(350);
-    return !!el;
-  };
-  ok('Demo: selo de dados fictícios visível', !!(await inicio.$('.demo__selo')));
-  await inicio.type('#demo-ticket-final', '1342'); await esp(300);
-  ok('Demo: 1342 resulta em 140 carros', (await inicio.$eval('.demo__total output', (o) => o.textContent)) === '140');
-  ok('Demo: Enviar para conferência', await tocar('Enviar para conferência') && (await passoDemo()) === '2');
-  ok('Demo: Conferir', await tocar('Conferir') && (await passoDemo()) === '3');
-  await tocar('Fechar caixa');
-  ok('Demo: ficha fecha (papel carimbado)', !!(await inicio.$('.demo .papel--fechada')));
-  await tocar('Ir para o pagamento');
-  ok('Demo: passo de pagamento', (await passoDemo()) === '4');
-  await tocar('Marcar como pago'); await tocar('Marcar como pago');
-  ok('Demo: os 2 manobristas pagos mostram o fim', !!(await inicio.$('.demo__fim')) && (await inicio.$$('.demo__equipe li[data-pago]')).length === 2);
-  await tocar('Recomeçar');
-  ok('Demo: Recomeçar volta ao passo 1 com foco no título', (await passoDemo()) === '1' && (await inicio.evaluate(() => document.activeElement?.textContent ?? '')).startsWith('Etapa 1 de 4'));
+  await inicio.evaluate(() => document.querySelector('#como-funciona .apresentacao-reserva')?.scrollIntoView({ block: 'center' }));
+  await inicio.waitForSelector('#como-funciona [data-apresentacao]', { timeout: 8000 }).catch(() => {});
+  ok('Apresentação aparece ao chegar em "Como funciona"', !!(await inicio.$('#como-funciona [data-apresentacao]')));
+  const cenaApr = () => inicio.$eval('[data-apresentacao]', (e) => e.getAttribute('data-cena')).catch(() => '');
+  ok('Apresentação: selo de dados fictícios visível', !!(await inicio.$('[data-apresentacao] .palco__selo')));
+  ok('Apresentação: nenhum campo para preencher', (await inicio.$$('#como-funciona input')).length === 0);
+  const estadoApr = () => inicio.$eval('[data-apresentacao]', (e) => ({
+    congelado: e.hasAttribute('data-congelado'), botoes: e.querySelectorAll('button').length,
+    focaveis: [...e.querySelectorAll('a[href], button, input, select, textarea, [tabindex]')].map((x) => x.textContent.trim()),
+  }));
+  const inicial = await estadoApr();
+  ok('Apresentação: sem nenhum botão; só a chamada recebe foco (nada para conduzir)', inicial.botoes === 0 && inicial.focaveis.join('|') === 'Ver os planos', inicial.focaveis.join('|'));
+  ok('Apresentação: roteiro completo para leitores de tela (7 cenas)', (await inicio.$$('[data-apresentacao] ol.pf-sr-only li')).length === 7);
+  ok('Apresentação: chamada para /planos no rodapé', (await inicio.$eval('[data-apresentacao] .palco__chamada', (a) => a.getAttribute('href')).catch(() => '')) === '/planos');
+  // Mouse em cima e clique no quadro não param nada: continua rolando.
+  const quadroApr = await (await inicio.$('[data-apresentacao] .palco__quadro')).boundingBox();
+  await inicio.mouse.click(quadroApr.x + quadroApr.width / 2, quadroApr.y + quadroApr.height / 2); await esp(200);
+  ok('Apresentação: mouse em cima e clique no quadro não param nada', !(await estadoApr()).congelado);
+  await inicio.waitForFunction(() => document.querySelector('[data-apresentacao]')?.getAttribute('data-cena') === '2', { timeout: 15000 }).catch(() => {});
+  ok('Apresentação: avança sozinha para a cena 2 com o mouse em cima', (await cenaApr()) === '2');
+  // Economia: fora da tela, congela; de volta, segue de onde parou.
+  await inicio.evaluate(() => window.scrollTo(0, 0)); await esp(300);
+  const cenaFora = await cenaApr();
+  ok('Apresentação: fora da tela, congela', (await estadoApr()).congelado);
+  await esp(9000);
+  ok('Apresentação: fora da tela, não avança', (await cenaApr()) === cenaFora);
+  await inicio.evaluate(() => document.querySelector('#como-funciona [data-apresentacao]')?.scrollIntoView({ block: 'center' })); await esp(300);
+  ok('Apresentação: de volta à tela, descongela', !(await estadoApr()).congelado);
+  await inicio.waitForFunction((c) => document.querySelector('[data-apresentacao]')?.getAttribute('data-cena') !== c, { timeout: 15000 }, cenaFora).catch(() => {});
+  ok('Apresentação: de volta à tela, segue para a próxima cena', (await cenaApr()) === String((Number(cenaFora) % 7) + 1));
+  await inicio.mouse.move(1, 1);
   inicio.off('request', vigiar);
-  ok('Demo não chama a API', chamadasApi.length === 0, chamadasApi.join(' '));
+  ok('Apresentação não chama a API', chamadasApi.length === 0, chamadasApi.join(' '));
   const linksTopo = await inicio.$$eval('.topo__nav a', (l) => l.map((x) => x.getAttribute('href')));
   ok('Menu da apresentação sem links para a raiz', linksTopo.includes('/google-calendar') && !linksTopo.some((h) => h?.startsWith('/#')), linksTopo.join(' '));
   await inicio.goto(`${BASE}/google-calendar`, { waitUntil: 'networkidle0' });
   const tituloGc = await inicio.$eval('h1', (e) => e.textContent).catch(() => '');
   ok('Página do Google Calendar', tituloGc.includes('agenda da operação'), tituloGc);
+  // Demo do Google Calendar: rola sozinha como um vídeo, sem nenhum controle.
+  await inicio.evaluate(() => document.querySelector('.gc-demo-reserva')?.scrollIntoView({ block: 'center' }));
+  await inicio.waitForSelector('.dgc', { timeout: 8000 }).catch(() => {});
+  const quadroGc = await (await inicio.$('.dgc .palco__quadro')).boundingBox();
+  await inicio.mouse.click(quadroGc.x + quadroGc.width / 2, quadroGc.y + quadroGc.height / 2);
+  await inicio.waitForFunction(() => !!document.querySelector('.dgc__evento[data-marcado]'), { timeout: 10000 }).catch(() => {});
+  ok('Demo Google Calendar: rola sozinha (escolhe "Casamento Silva") mesmo com mouse e clique no palco, sem foco movido',
+    (await inicio.$eval('.dgc__evento[data-marcado]', (e) => e.textContent).catch(() => '')).includes('Casamento Silva')
+    && (await inicio.$eval('.dgc', (e) => !e.hasAttribute('data-congelado')))
+    && (await inicio.evaluate(() => !document.querySelector('.dgc')?.contains(document.activeElement))));
+  const focaveisGc = await inicio.$eval('.dgc', (e) => [...e.querySelectorAll('a[href], button, input, select, textarea, [tabindex]')].map((x) => x.className.match(/palco__\w+/)?.[0]));
+  ok('Demo Google Calendar: sem nenhum botão; só a chamada recebe foco (nada para conduzir)', focaveisGc.join('|') === 'palco__chamada', focaveisGc.join('|'));
+  await inicio.mouse.move(1, 1);
+
+  // Com "reduzir movimento", as duas peças também rolam sozinhas (sem as animações de movimento).
+  const calmo = await (await b.createBrowserContext()).newPage();
+  await calmo.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+  await calmo.goto(`${BASE}/conheca`, { waitUntil: 'networkidle0' });
+  await calmo.evaluate(() => document.querySelector('#como-funciona .apresentacao-reserva')?.scrollIntoView({ block: 'center' }));
+  await calmo.waitForSelector('[data-apresentacao]', { timeout: 8000 }).catch(() => {});
+  await calmo.waitForFunction(() => document.querySelector('[data-apresentacao]')?.getAttribute('data-cena') === '2', { timeout: 15000 }).catch(() => {});
+  ok('Reduzir movimento: a apresentação também rola sozinha (cena 2)', await calmo.$eval('[data-apresentacao]', (e) => e.getAttribute('data-cena') === '2'
+    && !e.hasAttribute('data-congelado')).catch(() => false));
+  await calmo.goto(`${BASE}/google-calendar`, { waitUntil: 'networkidle0' });
+  await calmo.evaluate(() => document.querySelector('.gc-demo-reserva')?.scrollIntoView({ block: 'center' }));
+  await calmo.waitForSelector('.dgc', { timeout: 8000 }).catch(() => {});
+  await calmo.waitForFunction(() => !!document.querySelector('.dgc__evento[data-marcado]'), { timeout: 10000 }).catch(() => {});
+  ok('Reduzir movimento: a demo do Google Calendar também rola sozinha', await calmo.$eval('.dgc', (e) => !e.hasAttribute('data-congelado')
+    && !!e.querySelector('.dgc__evento[data-marcado]')).catch(() => false));
   ok('Página do Google Calendar explica iPhone e Outlook', await inicio.evaluate(() => [...document.querySelectorAll('.gc__app h3')].map((h) => h.textContent).join(',') === 'Google Calendar,iPhone,Outlook'));
   ok('Navegação da apresentação tem Planos', await inicio.evaluate(() => [...document.querySelectorAll('.topo__nav a')].some((a) => a.textContent === 'Planos')));
   await inicio.goto(`${BASE}/planos`, { waitUntil: 'networkidle0' });
@@ -205,10 +276,10 @@ try {
   await lp.goto(`${BASE}/conheca`, { waitUntil: 'networkidle0' });
   await esp(200);
   const h1 = await lp.$eval('h1', (e) => e.textContent);
-  // A demo usa valores fictícios em R$ que não são preço: fica fora da checagem.
+  // A apresentação usa valores fictícios em R$ que não são preço: fica fora da checagem.
   const corpo = await lp.evaluate(() => {
-    const demo = document.querySelector('.demo')?.innerText ?? '';
-    return demo ? document.body.innerText.split(demo).join('') : document.body.innerText;
+    const ficticio = document.querySelector('[data-ficticio]')?.innerText ?? '';
+    return ficticio ? document.body.innerText.split(ficticio).join('') : document.body.innerText;
   });
   ok('Landing pública com o slogan', h1.includes('Seu estacionamento') && h1.includes('sob controle'), h1);
   ok('Landing sem preços nem depoimentos', !/R\$\s?\d|depoimento|clientes atendidos/i.test(corpo));
@@ -353,6 +424,29 @@ try {
     (!!balao && /Ontem: \d+ carros?/.test(balao)) || (!!disse && disse.some((t) => /Ontem: \d+ carros?/.test(t))),
     `ficha ontem HTTP ${fichaOntem}; balão=${balao}; histórico=${JSON.stringify(disse)}`);
   ok('Resumo de ontem não tem valor vazio nem "undefined"', !(disse ?? []).some((t) => /undefined|null|\{/.test(t)) && !/undefined|null/.test(balao ?? ''));
+
+  // ===== Falas do Perdidinho (etapa 3): "Como faço…?" na gaveta e na paleta =====
+  const campoAjuda = 'pf-painel-atencao input[type=search]';
+  await gerente.waitForSelector(campoAjuda, { timeout: 3000 }).catch(() => null);
+  await gerente.type(campoAjuda, 'pix'); await esp(600);
+  const ajudaPix = await gerente.evaluate(() => {
+    const s = document.querySelector('pf-painel-atencao section[aria-labelledby$="-ajuda"]');
+    if (!s) return null;
+    return { respostas: s.querySelectorAll('li').length, atalhos: s.querySelectorAll('li a[href]').length, aviso: s.querySelector('[role=status]')?.textContent, label: !!s.querySelector('label[for]') };
+  });
+  ok('Gerente: "pix" no "Como faço…?" mostra respostas com atalho e avisa a quantidade', !!ajudaPix && ajudaPix.respostas >= 1 && ajudaPix.atalhos >= 1 && /^\d+ respostas?$/.test(ajudaPix.aviso ?? '') && ajudaPix.label, JSON.stringify(ajudaPix));
+  await gerente.keyboard.press('Escape'); await esp(500);
+  await gerente.keyboard.down('Control'); await gerente.keyboard.press('k'); await gerente.keyboard.up('Control'); await esp(400);
+  await gerente.type('.paleta input', 'pix'); await esp(400);
+  const grupoAjuda = await gerente.evaluate(() => [...document.querySelectorAll('.paleta__grupo')].map((g) => g.textContent));
+  ok('Paleta (Ctrl+K): grupo "Ajuda" com respostas para "pix"', grupoAjuda.includes('Ajuda'), JSON.stringify(grupoAjuda));
+  await gerente.evaluate(() => [...document.querySelectorAll('.paleta [role=option]')].find((o) => o.closest('li')?.querySelector('.paleta__grupo')?.textContent === 'Ajuda')?.click());
+  await esp(800);
+  const abriuComResposta = await gerente.evaluate(() => {
+    const c = document.querySelector('pf-painel-atencao input[type=search]');
+    return c ? { valor: c.value, respostas: document.querySelectorAll('pf-painel-atencao section[aria-labelledby$="-ajuda"] li').length } : null;
+  });
+  ok('Escolher uma resposta na paleta abre a gaveta do Perdidinho já com a resposta', !!abriuComResposta && abriuComResposta.valor === 'pix' && abriuComResposta.respostas >= 1, JSON.stringify(abriuComResposta));
   ok('Sem erros de JavaScript (falas, painel)', gerente.erros.length === 0, gerente.erros.join(' | '));
 
   const oper = await abrir('dario@email.com');
@@ -361,13 +455,57 @@ try {
   await oper.type('#fichaInicio', '1000'); await oper.type('#fichaFim', '1010');
   await oper.click('#dinheiro'); await oper.type('#dinheiro', '0'); await oper.keyboard.press('Tab'); await esp(500);
   const aviso10 = await oper.$eval('.resumo__fala pf-perdidinho-diz', (e) => e.textContent).catch(() => null);
-  ok('Operador: aviso inline sobre recebimentos zerados, acima de "Lançar Ficha"', !!aviso10 && aviso10.includes('Nenhum recebimento lançado para 10 carros'), String(aviso10));
+  ok('Operador: aviso inline sobre recebimentos zerados, junto de "Lançar Ficha"', !!aviso10 && aviso10.includes('Nenhum recebimento lançado para 10 carros'), String(aviso10));
   const posicao = await oper.evaluate(() => {
     const fala = document.querySelector('.resumo__fala'); const botao = [...document.querySelectorAll('.resumo__card button')].find((b) => b.textContent.includes('Lançar'));
-    return !!fala && !!botao && !!(fala.compareDocumentPosition(botao) & Node.DOCUMENT_POSITION_FOLLOWING);
+    return !!fala && !!botao && !!(fala.compareDocumentPosition(botao) & Node.DOCUMENT_POSITION_PRECEDING);
   });
-  ok('O aviso vem antes do botão Lançar e não bloqueia', posicao);
+  ok('O aviso vem depois do botão Lançar (o botão não sai do lugar)', posicao);
+  const semUnidade = await oper.evaluate(() => ({
+    texto: document.body.innerText.includes('Você ainda não tem unidade liberada'),
+    travado: !![...document.querySelectorAll('.resumo__card button')].find((b) => b.textContent.includes('Lançar'))?.disabled,
+  }));
+  ok('Operador sem unidade liberada: recado claro e Lançar travado', semUnidade.texto && semUnidade.travado, JSON.stringify(semUnidade));
   ok('Sem erros de JavaScript (falas, operador)', oper.erros.length === 0, oper.erros.join(' | '));
+
+  // Corrigir data (só proprietário). Na demonstração o controle de diárias começa hoje: o servidor só aceita
+  // levar a ficha para hoje, e recusa as que têm manobristas sem diária reconhecida. Tenta da mais nova (de hoje: troca o turno) para trás.
+  const prop = await abrir('lucasrodrigues.10@icloud.com');
+  const hojeLocal = await prop.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
+  const setarData = (v) => prop.$eval('input[type=date]', (i, x) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, x);
+    i.dispatchEvent(new Event('input', { bubbles: true }));
+  }, v);
+  const envia = () => prop.evaluate(() => { const b = document.querySelector('pf-corrigir-data button[type=submit]'); b?.click(); return !!b; });
+  let abriu = false, vistoAcao = false, focoData = false, avisoOk = false, textoErro = '';
+  for (let n = 0; n < 8 && !avisoOk; n++) {
+    await prop.goto(`${BASE}/app/fichas?mes=0&agrupar=nenhum`, { waitUntil: 'networkidle0' }); await esp(500);
+    const total = await prop.$$eval('[data-cursor]', (l) => l.length);
+    if (n >= total) break;
+    const alvo = await prop.evaluate((i) => { const l = [...document.querySelectorAll("[data-cursor]")]; const el = l[i]; if (!el || /cancelada/i.test(el.textContent)) return false; el.click(); return true; }, n);
+    if (!alvo) continue;
+    abriu = true; await esp(600);
+    if (!(await clicar(prop, 'Corrigir data'))) continue;
+    vistoAcao = true; await esp(500);
+    focoData = await prop.evaluate(() => document.activeElement?.type === 'date');
+    await setarData(hojeLocal);
+    await prop.type('textarea', 'Data lançada errada na ficha de papel');
+    await envia(); await esp(900);
+    if (await prop.$('pf-corrigir-data [role=alert]')) { // já existe ficha ali: tenta o outro turno
+      await prop.evaluate(() => document.querySelector('pf-corrigir-data input[type=radio]:not(:checked)')?.click());
+      await envia(); await esp(900);
+    }
+    avisoOk = await prop.evaluate(() => document.body.innerText.includes('Data corrigida.'));
+    textoErro = await prop.$eval('pf-corrigir-data [role=alert]', (e) => e.textContent).catch(() => '');
+  }
+  ok('Proprietário abre uma ficha no painel', abriu, prop.url());
+  ok('Proprietário vê "Corrigir data" no detalhe', vistoAcao);
+  ok('Diálogo abre com o foco na data', focoData);
+  ok('Corrigir data mostra "Data corrigida."', avisoOk, textoErro.slice(0, 120));
+  ok('Diálogo fecha após corrigir', !(await prop.$('pf-corrigir-data')));
+  const linhas = await prop.$$eval('.linha-tempo li', (l) => l.map((x) => x.textContent)).catch(() => []);
+  ok('Histórico do detalhe mostra "Data corrigida" com o motivo', linhas.some((t) => t.includes('Data corrigida') && t.includes('Data lançada errada')), linhas[linhas.length - 1] ?? '');
+  ok('Sem erros de JavaScript (corrigir data)', prop.erros.length === 0, prop.erros.join(' | '));
 } catch (e) { r.push(`❌ ERRO NO ROTEIRO: ${e.message}`); }
 console.log(r.join('\n'));
 await b.close();

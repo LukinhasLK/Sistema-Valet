@@ -10,6 +10,9 @@ import com.parkflash.notificacao.EventosNotificacao;
 import com.parkflash.notificacao.CategoriaNotificacao;
 import java.util.UUID;
 import com.parkflash.web.dto.AgendaDto.*;
+import com.parkflash.google.ItemAgendaAlterado;
+import com.parkflash.google.TipoItemAgenda;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Service;
@@ -31,16 +34,19 @@ public class AgendaService {
     private final JdbcClient jdbc;
     private final UnidadeRepository unidades;
     private final EventosNotificacao notificacoes;
+    private final ApplicationEventPublisher eventos;
 
-    public AgendaService(JdbcClient jdbc, UnidadeRepository unidades, EventosNotificacao notificacoes) {
+    public AgendaService(JdbcClient jdbc, UnidadeRepository unidades, EventosNotificacao notificacoes,
+                         ApplicationEventPublisher eventos) {
+        this.eventos = eventos;
         this.jdbc = jdbc;
         this.unidades = unidades;
         this.notificacoes = notificacoes;
     }
 
     @Transactional(readOnly = true)
-    public List<Evento> eventos(AcessoUnidades acesso, Long unidade, LocalDate de, LocalDate ate, int pagina) {
-        return consultar("evento", acesso, unidade, de, ate, pagina).query(Evento.class).list();
+    public List<Evento> eventos(AcessoUnidades acesso, PermissoesEfetivas perm, Long unidade, LocalDate de, LocalDate ate, int pagina) {
+        return consultar("evento", acesso, unidade, de, ate, pagina).query(AgendaService::eventoDe).list().stream().map(e -> e.para(perm)).toList();
     }
 
     @Transactional(readOnly = true)
@@ -56,10 +62,10 @@ public class AgendaService {
         return linhas.stream().map(e -> e.comEquipe(equipes.getOrDefault(e.id(), List.of()))).toList();
     }
 
-    public Evento evento(long id, AcessoUnidades acesso) {
+    public Evento evento(long id, AcessoUnidades acesso, PermissoesEfetivas perm) {
         var evento = buscarEvento(id, false);
         acesso.exigir(evento.unidadeId());
-        return evento;
+        return evento.para(perm);
     }
 
     @Transactional(readOnly = true)
@@ -69,8 +75,12 @@ public class AgendaService {
         return escala.comEquipe(equipe(id));
     }
 
-    @Transactional
     public Evento salvarEvento(Long id, Evento pedido, AcessoUnidades acesso) {
+        return salvarEvento(id, pedido, acesso, PermissoesEfetivas.TUDO);
+    }
+
+    @Transactional
+    public Evento salvarEvento(Long id, Evento pedido, AcessoUnidades acesso, PermissoesEfetivas perm) {
         acesso.exigir(pedido.unidadeId());
         Evento atual = id == null ? null : buscarEvento(id, true);
         if (atual != null) acesso.exigir(atual.unidadeId());
@@ -104,14 +114,21 @@ public class AgendaService {
                 VALUES (:unidade, :nome, :contratante, :local, :inicio, :fim, :veiculos, :capacidade,
                     :equipe, :responsavel, :contrato, :despesas, :situacao, :obs)
                 """ : "UPDATE evento SET " + campos + " WHERE id = :id";
+        // Quem não vê valores não grava nem apaga: mantém o que já está no banco (ou null num evento novo).
+        var contrato = perm.verValores() ? pedido.valorContratado() : atual == null ? null : atual.valorContratado();
+        var despesas = perm.verValores() ? pedido.despesasPrevistas() : atual == null ? null : atual.despesasPrevistas();
         var comando = jdbc.sql(sql).param("unidade", pedido.unidadeId()).param("nome", pedido.nome().strip())
                 .param("contratante", pedido.contratante().strip()).param("local", pedido.local().strip())
                 .param("inicio", pedido.inicio()).param("fim", pedido.fim()).param("veiculos", pedido.veiculosPrevistos())
                 .param("capacidade", pedido.capacidade()).param("equipe", pedido.equipePrevista())
-                .param("responsavel", pedido.responsavel().strip()).param("contrato", pedido.valorContratado(), Types.DECIMAL)
-                .param("despesas", pedido.despesasPrevistas(), Types.DECIMAL).param("situacao", pedido.situacao().name())
+                .param("responsavel", pedido.responsavel().strip()).param("contrato", contrato, Types.DECIMAL)
+                .param("despesas", despesas, Types.DECIMAL).param("situacao", pedido.situacao().name())
                 .param("obs", pedido.observacoes(), Types.VARCHAR);
-        return buscarEvento(salvar(id, comando), false);
+        long salvo = salvar(id, comando);
+        // Cancelar também passa por aqui (situação CANCELADO). O Google só é tocado depois do commit.
+        marcarPendenteNoGoogle(TipoItemAgenda.EVENTO, salvo);
+        eventos.publishEvent(new ItemAgendaAlterado(TipoItemAgenda.EVENTO, salvo));
+        return buscarEvento(salvo, false).para(perm);
     }
 
     @Transactional
@@ -176,6 +193,8 @@ public class AgendaService {
                 .param("equipe", equipe.stream().map(String::valueOf).collect(Collectors.joining(",")))
                 .param("evento", pedido.eventoId(), Types.BIGINT).param("responsavel", pedido.responsavel().strip())
                 .param("obs", pedido.observacoes(), Types.VARCHAR).update();
+        marcarPendenteNoGoogle(TipoItemAgenda.ESCALA, salvo);
+        eventos.publishEvent(new ItemAgendaAlterado(TipoItemAgenda.ESCALA, salvo));
         var depois = buscarEscala(salvo, false);
         if (atual != null && (!atual.equals(depois) || !new HashSet<>(antes).equals(new HashSet<>(equipe)))) {
             notificacoes.registrar(CategoriaNotificacao.ESCALA_ALTERADA, salvo + ":" + UUID.randomUUID(),
@@ -227,6 +246,18 @@ public class AgendaService {
                 .params(params).param("inicioPagina", (long) pagina * 50);
     }
 
+    /**
+     * Marca o item para o Google na mesma transação do salvamento, quando a unidade tem agenda (ou o item já foi
+     * publicado e precisa sair de lá), esteja a integração ligada ou não. O envio depois do commit só limpa a marca
+     * quando consegue; se a integração estiver desligada ou o app reiniciar antes, o reenvio periódico leva o item.
+     */
+    private void marcarPendenteNoGoogle(TipoItemAgenda tipo, long id) {
+        jdbc.sql("UPDATE " + tipo.tabela + " SET google_pendente = TRUE WHERE id = :id AND (google_calendar_publicado IS NOT NULL"
+                        + " OR EXISTS (SELECT 1 FROM unidade u WHERE u.id = " + tipo.tabela + ".unidade_id"
+                        + " AND u.google_calendar_id IS NOT NULL AND TRIM(u.google_calendar_id) <> ''))")
+                .param("id", id).update();
+    }
+
     private static long salvar(Long id, JdbcClient.StatementSpec comando) {
         if (id != null) {
             comando.param("id", id).update();
@@ -237,9 +268,18 @@ public class AgendaService {
         return Objects.requireNonNull(chave.getKey()).longValue();
     }
 
+    /** Mapeia à mão: o campo de saída valoresOcultos não existe na tabela. */
+    private static Evento eventoDe(java.sql.ResultSet rs, int linha) throws java.sql.SQLException {
+        return new Evento(rs.getLong("id"), rs.getLong("unidade_id"), rs.getString("nome"), rs.getString("contratante"),
+                rs.getString("local"), rs.getObject("inicio", LocalDateTime.class), rs.getObject("fim", LocalDateTime.class),
+                rs.getInt("veiculos_previstos"), rs.getInt("capacidade"), rs.getInt("equipe_prevista"),
+                rs.getString("responsavel"), rs.getBigDecimal("valor_contratado"), rs.getBigDecimal("despesas_previstas"),
+                SituacaoEvento.valueOf(rs.getString("situacao")), rs.getString("observacoes"));
+    }
+
     private Evento buscarEvento(long id, boolean bloquear) {
         return jdbc.sql("SELECT * FROM evento WHERE id = :id" + (bloquear ? " FOR UPDATE" : ""))
-                .param("id", id).query(Evento.class).optional().orElseThrow(() -> new NaoEncontradoException("Evento não encontrado."));
+                .param("id", id).query(AgendaService::eventoDe).optional().orElseThrow(() -> new NaoEncontradoException("Evento não encontrado."));
     }
 
     private EscalaBase buscarEscala(long id, boolean bloquear) {

@@ -22,8 +22,8 @@ gsap.registerPlugin(ScrollTrigger);
  * Só descreve o que o sistema já faz — sem clientes, depoimentos, números ou preços.
  * A demo e as imagens usam dados fictícios.
  */
-/** A demo interativa carrega sob demanda (só quando a seção chega perto da tela). */
-const DemoInterativa = lazy(() => import('./DemoInterativa'));
+/** A apresentação do Perdidinho carrega sob demanda (só quando a seção chega perto da tela). */
+const ApresentacaoPerdidinho = lazy(() => import('./ApresentacaoPerdidinho'));
 
 /** Verdadeiro quando a consulta de mídia vale (acompanha mudanças de largura). */
 function useMidia(consulta: string): boolean {
@@ -135,11 +135,12 @@ export default function Conheca() {
   const raiz = useRef<HTMLDivElement>(null);
   const { hash } = useLocation();
   const logado = useAuth((s) => s.usuario?.nivel ?? null);
-  const destino = logado ? rotaInicial(logado) : '/login';
+  const permissoesLogado = useAuth((s) => s.usuario?.permissoes);
+  const destino = logado ? rotaInicial(logado, permissoesLogado) : '/login';
   const rotuloEntrar = logado ? 'Abrir o sistema' : 'Entrar';
   const telaEstreita = useMidia('(max-width: 640px)');
 
-  // A demo só é baixada e montada quando a seção entra na tela; a reserva de altura evita salto de layout.
+  // A apresentação só é baixada e montada quando a seção entra na tela; a reserva de altura evita salto de layout.
   const reservaDemo = useRef<HTMLDivElement>(null);
   const demoMontada = useEntrouNaTela(reservaDemo, 0);
 
@@ -201,10 +202,10 @@ export default function Conheca() {
               <p className="sobre" data-anima>Gestão para estacionamentos e serviços de valet</p>
               <h1 data-anima>Seu estacionamento, <span>sob controle.</span></h1>
               <p className="heroi__sub" data-anima>
-                O Park Flash reúne o caixa de cada turno, o controle de veículos, o pagamento da equipe e os relatórios do mês em um só lugar — no computador e no celular. Teste o turno completo logo abaixo, com dados fictícios.
+                O Park Flash reúne o caixa de cada turno, o controle de veículos, o pagamento da equipe e os relatórios do mês em um só lugar — no computador e no celular. Logo abaixo, o Perdidinho apresenta o turno completo, com dados fictícios.
               </p>
               <div className="heroi__acoes" data-anima>
-                <a className="pf-btn pf-btn--primary" href="#como-funciona">Experimente em 1 minuto<Icone nome="seta" tamanho={16} /></a>
+                <a className="pf-btn pf-btn--primary" href="#como-funciona">Ver como funciona<Icone nome="seta" tamanho={16} /></a>
                 <Link className="pf-btn pf-btn--ghost" to={destino}>{rotuloEntrar}</Link>
               </div>
               <ul className="heroi__selos" data-anima>
@@ -225,12 +226,12 @@ export default function Conheca() {
             <div className="secao__cabeca" data-item>
               <p className="sobre">Como funciona</p>
               <h2>Do lançamento ao pagamento da equipe</h2>
-              <p>Experimente: quatro passos, com dados fictícios. Nada é enviado.</p>
+              <p>Sete cenas curtas, com dados fictícios. A apresentação roda sozinha.</p>
             </div>
-            <div ref={reservaDemo} className="demo-reserva">
+            <div ref={reservaDemo} className="apresentacao-reserva">
               {demoMontada && (
                 <Suspense fallback={null}>
-                  <DemoInterativa />
+                  <ApresentacaoPerdidinho />
                 </Suspense>
               )}
             </div>

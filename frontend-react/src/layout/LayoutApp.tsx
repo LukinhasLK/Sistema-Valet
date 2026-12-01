@@ -9,6 +9,7 @@ import { useNoindex } from '../compartilhado/useSeo';
 import { inicialDe, useUsuario } from '../nucleo/estado/auth';
 import { useAtualizacaoAutomatica } from '../nucleo/estado/atualizacao';
 import { interfaceServico } from '../nucleo/estado/interface';
+import { rotaInicial } from '../nucleo/servicos/permissoes';
 import { useIsMobile } from '../nucleo/estado/layout';
 import { BarraInferior } from './BarraInferior';
 import { BarraTopo } from './BarraTopo';
@@ -65,7 +66,7 @@ export function LayoutApp() {
       <pf-app-layout>
         <div className="shell shell--mobile">
           <header className="topbar">
-            <Link to="/app/dashboard" className="topbar__logo"><Logo tamanho={17} /></Link>
+            <Link to={rotaInicial(usuario?.nivel, usuario?.permissoes)} className="topbar__logo"><Logo tamanho={17} /></Link>
             <div className="topbar__acoes">
               <button type="button" className="topbar__botao" aria-label="Buscar ou ir para" onClick={interfaceServico.abrirPaleta} data-tour="paleta">
                 <Icone nome="busca" tamanho={20} />
