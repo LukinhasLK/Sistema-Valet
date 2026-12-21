@@ -326,4 +326,13 @@ pf-page-header .rascunho-salvo { align-self: flex-end; }
   a { color: var(--pf-blue); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
   pf-icon { flex: none; margin-top: 1px; }
 }
+
+/* Celular: alvos de toque com 44 px. */
+@media (max-width: 767px) {
+  .secao__links { gap: 4px 18px; }
+  .secao__links .pf-link-btn, .secao > .pf-link-btn { min-height: 44px; padding-inline: 4px; margin-inline: -4px; }
+  .linha__remover { width: 44px; height: 44px; }
+  .linha { grid-template-columns: minmax(0, 1fr) 104px 44px; }
+  .linha--equipe { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px; }
+}
 }

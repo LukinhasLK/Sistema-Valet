@@ -79,4 +79,5 @@ pf-kpi-card {
     .kpi__icone { width: 22px; height: 22px; }
     .kpi__topo { min-height: 22px; }
   }
+  @media (max-width: 400px) { .kpi__value { font-size: clamp(14px, 4.6vw, 18px); } }
 }

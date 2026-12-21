@@ -4,7 +4,7 @@ pf-fichas-list {
   display: block;
 
   .lista { margin-top: 16px; }
-  .tabela { overflow: hidden; }
+  .tabela { overflow: hidden; container-type: inline-size; }
 
   .recado-dias {
     display: flex;
@@ -38,9 +38,15 @@ pf-fichas-list {
     thead th { background: var(--pf-surface); }
   }
 
-  /* Tablet: as colunas secundárias saem (o turno está no detalhe; o bruto, nos indicadores). */
-  @media (max-width: 1000px) {
+  /* Espaço curto (medido na própria tabela, que perde largura para o menu): as colunas secundárias saem
+     (o turno está no detalhe; o bruto, nos indicadores). Mais apertado, Editar e Cancelar ficam só no detalhe. */
+  @container (max-width: 1000px) {
     .col-secundaria { display: none; }
+  }
+  @container (max-width: 820px) {
+    .acoes-linha > .acao:not(:first-child) { display: none; }
+    td .data__dia { display: block; margin-left: 0; }
+    td .tickets { flex-wrap: wrap; }
   }
 
   .linha-grupo th {
@@ -169,8 +175,9 @@ pf-fichas-list {
   .grupo-m { display: flex; flex-direction: column; gap: 8px; }
   .grupo-m .grupo-cab {
     position: sticky;
-    top: 56px;
+    top: calc(56px + env(safe-area-inset-top));
     z-index: 2;
+    flex-wrap: wrap;
     padding: 8px 4px;
     background: var(--pf-bg);
     border-radius: 0;

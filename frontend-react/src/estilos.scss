@@ -547,8 +547,18 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--pf-blue); }
     .pf-input, .pf-select { min-width: 0; flex: 1 1 calc(50% - 4px); }
     .pf-filters__search { flex: 1 1 100%; }
   }
-  .pf-btn { min-height: 42px; }
-  .pf-btn--sm { min-height: 34px; }
+  .pf-btn, .pf-btn--sm { min-height: 44px; }
+  /* Editar, Excluir, Ver diárias: 44 px de altura para o dedo (o texto continua do mesmo tamanho). */
+  main :is(.acao, .card-unidade__editar, .saldo-unidade .pf-link-btn) { display: inline-flex; align-items: center; min-height: 44px; }
+  main .card-unidade__editar { justify-content: center; min-width: 44px; }
+  main .pf-table { font-size: 13px; }
+  main .pf-table :is(th, td) { padding-inline: 8px; }
+  main .pf-table th { white-space: normal; }
+}
+
+/* Tablet: com o menu ao lado, quatro indicadores por linha cortavam os valores. */
+@media (min-width: 768px) and (max-width: 1000px) {
+  .pf-grid-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 /* --------------------------------------------------------------------------

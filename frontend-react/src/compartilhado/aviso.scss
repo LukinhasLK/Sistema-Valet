@@ -2,7 +2,7 @@ pf-aviso {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: calc(var(--pf-aviso-base, 0px) + 20px);
+  bottom: calc(var(--pf-aviso-base, 0px) + 20px + env(safe-area-inset-bottom));
   z-index: 1000;
   display: flex;
   justify-content: center;

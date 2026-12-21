@@ -11,7 +11,7 @@ import { Modal } from '../../compartilhado/Modal';
 import { reduzido } from '../../compartilhado/movimento';
 import { PerdidinhoDiz } from '../../compartilhado/perdidinho/PerdidinhoDiz';
 import { useFormulario } from '../../compartilhado/useFormulario';
-import { useNivel, usePermissoes, useUsuario } from '../../nucleo/estado/auth';
+import { useAuth, useNivel, usePermissoes, useUsuario } from '../../nucleo/estado/auth';
 import { ErroHttp, mensagemDeErro } from '../../nucleo/servicos/api';
 import { reagir } from '../../nucleo/servicos/reacoes';
 import { avisos } from '../../nucleo/estado/aviso';
@@ -90,11 +90,31 @@ function temConteudo(d: DadosRascunho): boolean {
     || d.equipe.some((l) => l.manobristaId !== null);
 }
 
+/** Conteúdo comparável (sem a etapa nem as marcas de "campo tocado"): diz se a edição mudou algo na ficha salva. */
+const conteudo = (d: Pick<DadosRascunho, 'campos' | 'equipe' | 'despesas'>) => JSON.stringify([
+  Object.keys(d.campos).sort().map((k) => [k, d.campos[k]]),
+  d.equipe.map((l) => [l.manobristaId, l.diaria, l.modalidade, l.pagamento]),
+  d.despesas.map((x) => [x.descricao, x.valor]),
+]);
+
+/** Campos do formulário com os valores de uma ficha já salva. */
+const camposDaFicha = (ficha: Ficha): CamposFicha => ({
+  unidadeId: ficha.unidadeId, data: ficha.data, turno: ficha.turno,
+  fichaInicio: ficha.fichaInicio, fichaFim: ficha.fichaFim, fichasCanceladas: ficha.fichasCanceladas,
+  valorDinheiro: ficha.valorDinheiro, valorCartao: ficha.valorCartao, valorPix: ficha.valorPix ?? null,
+  valorInicialCaixa: ficha.valorInicialCaixa ?? null, valorFinalCaixa: ficha.valorFinalCaixa ?? null,
+  observacoes: ficha.observacoes ?? '', taxaMaquininha: ficha.taxaMaquininha,
+});
+
 let proximaChave = 1;
 /** `pagamento`: situação inicial da linha ('' = falta escolher; 'CONFERIR' na edição e para o operador, que só tem essa opção). */
 const novaLinha = (pagamento: string, manobristaId: number | null = null, diaria: number | null = 80,
   modalidade: ModalidadeCusto = 'DIARIA_FIXA'): LinhaEquipe =>
   ({ chave: proximaChave++, manobristaId, pagamento, modalidade, diaria, tocada: false });
+
+const equipeDaFicha = (ficha: Ficha) => ficha.manobristas.map((m) => novaLinha('CONFERIR', m.manobristaId, m.diaria, m.modalidade));
+const despesasDaFicha = (ficha: Ficha): LinhaDespesa[] =>
+  (ficha.despesasAdicionais ?? []).map((d) => ({ chave: proximaChave++, descricao: d.descricao, valor: d.valor }));
 
 /** Número do formulário → decimal com ponto do CampoDinheiro ("" quando vazio). */
 const paraCampoDinheiro = (n: number | null | undefined) => (n === null || n === undefined ? '' : String(n));
@@ -112,6 +132,12 @@ export const TEXTO_PAGO_DATA_FUTURA = 'Com data futura, marque "Falta pagar": o 
 const linhaEquipeValida = (l: LinhaEquipe) =>
   l.manobristaId !== null && l.diaria !== null && l.diaria >= 0 && !(l.diaria > 0 && !l.pagamento);
 const linhaDespesaValida = (d: LinhaDespesa) => !!d.descricao && d.valor !== null && d.valor >= 0;
+
+/** Conteúdo da ficha como está salva no sistema ('' para ficha nova ou não encontrada). */
+function conteudoSalvo(fichaId: number | null): string {
+  const ficha = fichaId === null ? undefined : fichasServico.porId(fichaId);
+  return ficha ? conteudo({ campos: camposDaFicha(ficha), equipe: equipeDaFicha(ficha), despesas: despesasDaFicha(ficha) }) : '';
+}
 
 /** Função (e não constante): a data de hoje é calculada ao abrir a tela, não quando o app carregou. */
 const vazio = (): CamposFicha => ({
@@ -188,15 +214,9 @@ export default function NovaFicha() {
       return;
     }
     setEmEdicao(ficha);
-    setEquipe(ficha.manobristas.map((m) => novaLinha('CONFERIR', m.manobristaId, m.diaria, m.modalidade)));
-    setDespesas((ficha.despesasAdicionais ?? []).map((d) => ({ chave: proximaChave++, descricao: d.descricao, valor: d.valor })));
-    f.resetar({
-      unidadeId: ficha.unidadeId, data: ficha.data, turno: ficha.turno,
-      fichaInicio: ficha.fichaInicio, fichaFim: ficha.fichaFim, fichasCanceladas: ficha.fichasCanceladas,
-      valorDinheiro: ficha.valorDinheiro, valorCartao: ficha.valorCartao, valorPix: ficha.valorPix ?? null,
-      valorInicialCaixa: ficha.valorInicialCaixa ?? null, valorFinalCaixa: ficha.valorFinalCaixa ?? null,
-      observacoes: ficha.observacoes ?? '', taxaMaquininha: ficha.taxaMaquininha,
-    });
+    setEquipe(equipeDaFicha(ficha));
+    setDespesas(despesasDaFicha(ficha));
+    f.resetar(camposDaFicha(ficha));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
@@ -218,9 +238,13 @@ export default function NovaFicha() {
   useEffect(() => {
     if (usuarioId === undefined) return;
     const existente = lerRascunho<DadosRascunho>(usuarioId, fichaIdRascunho);
-    if (existente && temConteudo(existente.dados)) setRascunho(existente);
+    if (existente && temConteudo(existente.dados) && conteudo(existente.dados) !== conteudoSalvo(fichaIdRascunho)) setRascunho(existente);
     else setPodeGravar(true);
   }, [usuarioId, fichaIdRascunho]);
+
+  /** Gravação que ainda espera o intervalo da digitação (sair da tela antes dele não pode perder o último valor). */
+  const gravacaoPendente = useRef<(() => void) | null>(null);
+  useEffect(() => () => gravacaoPendente.current?.(), []);
 
   useEffect(() => {
     if (!podeGravar || usuarioId === undefined || salvando) return;
@@ -231,12 +255,34 @@ export default function NovaFicha() {
       etapa,
     };
     if (!temConteudo(dados)) return;
-    const timer = setTimeout(() => {
+    // Edição sem mudança não vira rascunho: senão, só abrir a ficha faria valores antigos voltarem por cima dela depois.
+    if (id && (!emEdicao || conteudo(dados) === conteudoSalvo(emEdicao.id))) {
+      if (emEdicao) {
+        descartarRascunho(usuarioId, fichaIdRascunho);
+        setSalvoEm(null);
+      }
+      return;
+    }
+    const gravar = () => {
+      gravacaoPendente.current = null;
+      // Saiu da conta: o logout já apagou os rascunhos deste aparelho, e eles não podem voltar.
+      if (useAuth.getState().usuario?.id !== usuarioId) return;
       salvarRascunho(usuarioId, fichaIdRascunho, dados);
+    };
+    gravacaoPendente.current = gravar;
+    const timer = setTimeout(() => {
+      gravar();
       setSalvoEm(new Date().toISOString());
     }, 600);
-    return () => clearTimeout(timer);
-  }, [podeGravar, usuarioId, fichaIdRascunho, v, equipe, despesas, etapa, salvando]);
+    // Celular: trocar de aplicativo ou fechar a aba congela o temporizador; grava na hora.
+    const aoSair = () => { if (document.visibilityState === 'hidden') gravacaoPendente.current?.(); };
+    document.addEventListener('visibilitychange', aoSair);
+    return () => {
+      clearTimeout(timer);
+      gravacaoPendente.current = null;
+      document.removeEventListener('visibilitychange', aoSair);
+    };
+  }, [podeGravar, usuarioId, fichaIdRascunho, v, equipe, despesas, etapa, salvando, id, emEdicao]);
 
   function continuarRascunho() {
     if (!rascunho) return;
@@ -350,6 +396,7 @@ export default function NovaFicha() {
   function avancar() {
     if (!etapaValida(etapa)) {
       tocarEtapa(etapa);
+      setRolarParaErro((n) => n + 1); // o erro pode estar fora da tela: sem isto, "Continuar" parece travado
       return;
     }
     setEtapa((atual) => Math.min(atual + 1, ETAPAS.length - 1));
@@ -440,6 +487,14 @@ export default function NovaFicha() {
     if (m.etapa !== undefined && isMobile) setEtapa(m.etapa);
     if (m.campo) setFocoPedido((atual) => ({ seletor: m.campo!, n: (atual?.n ?? 0) + 1 }));
   };
+  // Celular: cada etapa começa do topo (antes, a tela ficava na altura em que o botão "Continuar" foi tocado).
+  const etapaAnterior = useRef(etapa);
+  useEffect(() => {
+    if (etapaAnterior.current === etapa) return;
+    etapaAnterior.current = etapa;
+    if (isMobile) window.scrollTo(0, 0);
+  }, [etapa, isMobile]);
+
   // Depois que a etapa certa aparece, leva o foco ao campo (só por pedido da pessoa, nunca sozinho).
   useEffect(() => {
     if (!focoPedido) return;
@@ -512,6 +567,7 @@ export default function NovaFicha() {
       salvandoAgora.current = false;
       setSalvando(false);
     }
+    gravacaoPendente.current = null;
     if (usuarioId !== undefined) descartarRascunho(usuarioId, fichaIdRascunho);
     setPodeGravar(false);
     // Ficha nova: o único retorno é o recado do Perdidinho em Fichas (fala 12), para todos os níveis (nada de dois avisos juntos).

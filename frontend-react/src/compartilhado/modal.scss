@@ -112,6 +112,8 @@ pf-modal {
     &:disabled { opacity: .35; cursor: default; }
   }
 
+  @media (max-width: 767px) { .sheet__close, .sheet__nav { width: 44px; height: 44px; } }
+
   .sheet__body {
     min-width: 0;
     padding: 20px var(--sheet-inset);

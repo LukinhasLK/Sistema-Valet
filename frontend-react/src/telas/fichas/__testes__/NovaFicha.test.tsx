@@ -96,7 +96,7 @@ describe('NovaFicha', () => {
       entrar('Proprietário');
       useFichas.setState({ fichas: [existente] });
       vi.spyOn(fichasServico, 'atualizar').mockRejectedValue(new ErroHttp(409, { mensagem: RECUSA }));
-      render(
+      return render(
         <MemoryRouter initialEntries={['/app/fichas/7/editar']}>
           <Routes><Route path="/app/fichas/:id/editar" element={<NovaFicha />} /></Routes>
         </MemoryRouter>,
@@ -119,6 +119,57 @@ describe('NovaFicha', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Salvar alterações' }));
       expect(await screen.findByRole('button', { name: 'Corrigir data' })).toBeTruthy();
     });
+
+    it('só abrir a ficha não cria rascunho; mudar um valor cria, mesmo saindo na hora', () => {
+      vi.useFakeTimers();
+      try {
+        const { unmount } = editar();
+        act(() => { vi.advanceTimersByTime(1000); });
+        expect(localStorage.getItem('parkflash.v3.rascunho.9.7')).toBeNull();
+        fireEvent.change(screen.getByLabelText('Custo informado (R$)'), { target: { value: '90' } });
+        unmount(); // antes dos 600 ms de espera
+        expect(JSON.parse(localStorage.getItem('parkflash.v3.rascunho.9.7')!).dados.equipe[0].diaria).toBe(90);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('sair da conta não traz o rascunho de volta para o aparelho', () => {
+      const { unmount } = editar();
+      fireEvent.change(screen.getByLabelText('Custo informado (R$)'), { target: { value: '90' } });
+      act(() => { useAuth.setState({ usuario: null, token: null }); });
+      unmount();
+      expect(localStorage.getItem('parkflash.v3.rascunho.9.7')).toBeNull();
+    });
+  });
+
+  it('celular: "Continuar" da última etapa preenchida mostra o Resumo, sem salvar', () => {
+    window.matchMedia = ((consulta: string) => ({
+      matches: false, media: consulta, onchange: null, addEventListener: () => undefined, removeEventListener: () => undefined,
+      addListener: () => undefined, removeListener: () => undefined, dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+    const topo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    entrar('Gerente');
+    const adicionar = vi.spyOn(fichasServico, 'adicionar').mockResolvedValue({ id: 1 } as Ficha);
+    abrir();
+    const continuar = () => screen.getByRole('button', { name: 'Continuar' });
+    fireEvent.click(screen.getByRole('button', { name: /^Unidade / }));
+    fireEvent.click(screen.getByRole('option', { name: 'Centro' }));
+    fireEvent.click(continuar());
+    fireEvent.change(screen.getByLabelText('Ticket inicial'), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText('Ticket final'), { target: { value: '11' } });
+    fireEvent.click(continuar());
+    fireEvent.click(continuar());
+    fireEvent.click(screen.getByRole('button', { name: /^Manobrista / }));
+    fireEvent.click(screen.getByRole('option', { name: 'Zé' }));
+    fireEvent.click(within(document.querySelector<HTMLElement>('.linha__pagamento')!).getByRole('button'));
+    fireEvent.click(screen.getByRole('option', { name: 'Deixar para conferência' }));
+    const botao = continuar();
+    fireEvent.click(botao);
+    expect(botao.isConnected).toBe(false); // outro botão: o toque não vira "Lançar ficha"
+    expect(screen.getByRole('button', { name: 'Lançar ficha' })).toBeTruthy();
+    expect(adicionar).not.toHaveBeenCalled();
+    expect(topo).toHaveBeenCalledTimes(4);
   });
 
   it('gerente com valores liberados continua vendo o resumo e o saldo', () => {
