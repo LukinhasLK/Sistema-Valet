@@ -13,10 +13,23 @@ interface Props {
   lado?: Lado;
   /** Desliga a dica sem mudar a árvore (ex.: menu expandido já mostra o rótulo). */
   desligada?: boolean;
-  children: ReactElement;
+  children: ReactElement<PropsDoFilho>;
+}
+
+/** O que a Dica lê e encadeia no elemento filho (no React 19 a ref é uma prop comum). */
+interface PropsDoFilho {
+  ref?: unknown;
+  'aria-describedby'?: string;
+  onPointerEnter?: (e: React.PointerEvent) => void;
+  onPointerLeave?: (e: React.PointerEvent) => void;
+  onFocus?: (e: React.FocusEvent<HTMLElement>) => void;
+  onBlur?: (e: React.FocusEvent) => void;
+  onPointerDown?: (e: React.PointerEvent) => void;
 }
 
 const ATRASO_MOUSE = 380;
+/** Só uma dica visível por vez: a que aparece fecha a anterior (ex.: foco pelo Tab num ícone e mouse em outro). */
+let fecharAberta: (() => void) | null = null;
 const DESLOCAMENTO: Record<Lado, { x?: number; y?: number }> = { top: { y: 3 }, bottom: { y: -3 }, left: { x: 3 }, right: { x: -3 } };
 
 /**
@@ -26,7 +39,7 @@ const DESLOCAMENTO: Record<Lado, { x?: number; y?: number }> = { top: { y: 3 }, 
 export function Dica({ texto, atalho, lado = 'top', desligada = false, children }: Props) {
   const id = useId();
   const ancora = useRef<HTMLElement | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [visivel, setVisivel] = useState(false);
   const [posicao, setPosicao] = useState<{ left: number; top: number } | null>(null);
   const caixa = useRef<HTMLDivElement>(null);
@@ -42,6 +55,12 @@ export function Dica({ texto, atalho, lado = 'top', desligada = false, children 
   }, []);
 
   useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    if (!visivel) return;
+    if (fecharAberta && fecharAberta !== esconder) fecharAberta();
+    fecharAberta = esconder;
+    return () => { if (fecharAberta === esconder) fecharAberta = null; };
+  }, [visivel, esconder]);
   useEffect(() => { if (desligada) esconder(); }, [desligada, esconder]);
 
   useEffect(() => {
@@ -72,10 +91,10 @@ export function Dica({ texto, atalho, lado = 'top', desligada = false, children 
     setPosicao({ left, top });
   }, [visivel, lado, texto]);
 
-  const filho = cloneElement(children, {
+  const filho = cloneElement<PropsDoFilho>(children, {
     ref: (el: HTMLElement | null) => {
       ancora.current = el;
-      const original = (children as unknown as { ref?: unknown }).ref;
+      const original = children.props.ref;
       if (typeof original === 'function') original(el);
       else if (original && typeof original === 'object') (original as { current: unknown }).current = el;
     },

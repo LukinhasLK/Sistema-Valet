@@ -50,7 +50,7 @@ interface Props {
   /** Notificações (só para quem as vê; ausente = seção oculta). */
   avisos?: Avisos | null;
   /** Botão que abre: cliques nele não contam como "fora" e o foco volta para ele no Esc. */
-  botao: RefObject<HTMLElement>;
+  botao: RefObject<HTMLElement | null>;
   silenciado: boolean;
   temTour: boolean;
   /** Há pendência de verdade (não só aviso de conexão): só então "Silenciar até amanhã" faz sentido. */
@@ -64,7 +64,7 @@ interface Props {
 
 /** Fala 13: "Como faço…?" — busca por palavras nas respostas curadas, filtradas pelo nível e pela permissão da tela. */
 function ComoFaco({ idBase, nivel, consultaInicial, campo, aoNavegar }: {
-  idBase: string; nivel: NivelAcesso | null; consultaInicial: string; campo: RefObject<HTMLInputElement>; aoNavegar: () => void;
+  idBase: string; nivel: NivelAcesso | null; consultaInicial: string; campo: RefObject<HTMLInputElement | null>; aoNavegar: () => void;
 }) {
   const [consulta, setConsulta] = useState(consultaInicial);
   useEffect(() => { if (consultaInicial) setConsulta(consultaInicial); }, [consultaInicial]);
@@ -137,8 +137,8 @@ function NovidadesNoTopo({ novidades, nivel, tituloId, aoNavegar }: { novidades:
 }
 
 function Conteudo({ nivel, novidades, consultaInicial, campoAjuda, itens, falas, avisos, tituloId, titulo, silenciado, temTour, comPendencia, aoFechar, aoNavegar, aoSilenciar, aoVoltarAvisar, aoReverTour, comFechar }: {
-  nivel: NivelAcesso | null; novidades: Novidade[]; consultaInicial: string; campoAjuda: RefObject<HTMLInputElement>;
-  itens: ItemPendencia[]; falas: Fala[]; avisos: Avisos | null; tituloId: string; titulo: RefObject<HTMLHeadingElement>; silenciado: boolean; temTour: boolean; comPendencia: boolean; comFechar: boolean;
+  nivel: NivelAcesso | null; novidades: Novidade[]; consultaInicial: string; campoAjuda: RefObject<HTMLInputElement | null>;
+  itens: ItemPendencia[]; falas: Fala[]; avisos: Avisos | null; tituloId: string; titulo: RefObject<HTMLHeadingElement | null>; silenciado: boolean; temTour: boolean; comPendencia: boolean; comFechar: boolean;
   aoFechar: (devolverFoco?: boolean) => void; aoNavegar: () => void; aoSilenciar: () => void; aoVoltarAvisar: () => void; aoReverTour: () => void;
 }) {
   return (

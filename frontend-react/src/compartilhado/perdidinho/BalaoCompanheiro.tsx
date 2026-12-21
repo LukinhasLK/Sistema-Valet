@@ -59,7 +59,7 @@ export const TAMANHO_MASCOTE_FAIXA = 36;
 
 export function BalaoCompanheiro({
   variante, texto, acao, aoFechar, duracaoMs = variante === 'barra' ? 10_000 : 8000, reduzirMovimento = false, humor, gesto,
-}: PropsBalaoCompanheiro): JSX.Element {
+}: PropsBalaoCompanheiro): React.JSX.Element {
   const raiz = useRef<HTMLElement>(null);
   const [pronto, setPronto] = useState(false);
   const [saindo, setSaindo] = useState(false);

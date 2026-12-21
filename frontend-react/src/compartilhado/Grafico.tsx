@@ -17,8 +17,8 @@ interface Props {
  */
 export function Grafico({ config, altura = 260, rotulo = 'Gráfico' }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const grafico = useRef<Chart>();
-  const tipo = useRef<ChartConfiguration['type']>();
+  const grafico = useRef<Chart | undefined>(undefined);
+  const tipo = useRef<ChartConfiguration['type'] | undefined>(undefined);
   const reduzir = useMovimentoReduzido();
 
   useEffect(() => {

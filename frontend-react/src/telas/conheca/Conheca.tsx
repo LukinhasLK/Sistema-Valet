@@ -39,7 +39,7 @@ function useMidia(consulta: string): boolean {
 }
 
 /** Vira verdadeiro (uma vez) quando `fracao` do elemento aparece na tela. Sem IntersectionObserver, já nasce verdadeiro. */
-function useEntrouNaTela(ref: RefObject<Element>, fracao: number): boolean {
+function useEntrouNaTela(ref: RefObject<Element | null>, fracao: number): boolean {
   const [entrou, setEntrou] = useState(() => !('IntersectionObserver' in window));
   useEffect(() => {
     const el = ref.current;
@@ -54,7 +54,7 @@ function useEntrouNaTela(ref: RefObject<Element>, fracao: number): boolean {
 }
 
 /** Verdadeiro enquanto qualquer parte do elemento está na tela (acompanha a rolagem). */
-function useNaTela(ref: RefObject<Element>, ativo: boolean): boolean {
+function useNaTela(ref: RefObject<Element | null>, ativo: boolean): boolean {
   const [naTela, setNaTela] = useState(false);
   useEffect(() => {
     const el = ref.current;

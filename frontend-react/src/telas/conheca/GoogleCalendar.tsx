@@ -14,7 +14,7 @@ import './conheca.scss';
 const DemoGoogleCalendar = lazy(() => import('./DemoGoogleCalendar'));
 
 /** Vira verdadeiro (uma vez) quando o elemento aparece na tela. Sem IntersectionObserver, já nasce verdadeiro. */
-function useEntrouNaTela(ref: RefObject<Element>): boolean {
+function useEntrouNaTela(ref: RefObject<Element | null>): boolean {
   const [entrou, setEntrou] = useState(() => !('IntersectionObserver' in window));
   useEffect(() => {
     const el = ref.current;

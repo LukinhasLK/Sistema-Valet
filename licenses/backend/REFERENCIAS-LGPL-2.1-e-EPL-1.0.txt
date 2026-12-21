@@ -1,0 +1,8 @@
+Textos de licença referenciados (não incluídos nos .jar das bibliotecas abaixo):
+
+- GNU Lesser General Public License v2.1 (LGPL-2.1-or-later): https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt
+  Usada por: org.hibernate.orm:hibernate-core, org.hibernate.common:hibernate-commons-annotations e, como opção, ch.qos.logback.
+- Eclipse Public License v1.0 (EPL-1.0): https://www.eclipse.org/legal/epl-v10.html
+  Usada por: ch.qos.logback:logback-classic/logback-core (dupla: EPL-1.0 ou LGPL-2.1) e com.h2database:h2 (dupla: MPL-2.0 ou EPL-1.0).
+
+PENDENTE: anexar aqui o texto integral dessas licenças (exigido se o .jar for entregue a terceiros).

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNivel } from '../../nucleo/estado/auth';
 import { ErroHttp, mensagemDeErro } from '../../nucleo/servicos/api';
 import { pagamentosServico, Pix, TipoPix } from '../../nucleo/servicos/pagamentos-manobristas';
+import { BotaoCopiar } from '../../compartilhado/BotaoCopiar';
 import { CampoSelecao } from '../../compartilhado/CampoSelecao';
 import './pix-manobrista.scss';
 
@@ -75,14 +76,6 @@ export function PixManobrista({ manobristaId }: { manobristaId: number }) {
     });
   };
   const revelar = () => void executar(async () => setRevelada((await pagamentosServico.revelarPix(manobristaId)).chave));
-  async function copiar() {
-    try {
-      await navigator.clipboard.writeText(revelada);
-      setFeedback('Chave copiada.');
-    } catch {
-      setFeedback('Selecione a chave completa e copie pelo teclado ou pelo menu do dispositivo.');
-    }
-  }
 
   return (
     <pf-pix-manobrista>
@@ -101,7 +94,10 @@ export function PixManobrista({ manobristaId }: { manobristaId: number }) {
                     <label className="pf-label" htmlFor="pix-revelada">Chave completa</label>
                     <input className="pf-input" id="pix-revelada" readOnly value={revelada} onFocus={(e) => e.target.select()} />
                     <div className="acoes">
-                      <button type="button" className="pf-btn pf-btn--ghost" onClick={copiar}>Copiar chave</button>
+                      <BotaoCopiar texto={revelada} aoCopiar={() => setFeedback('Chave copiada.')}
+                        aoFalhar={() => setFeedback('Selecione a chave completa e copie pelo teclado ou pelo menu do dispositivo.')}>
+                        Copiar chave
+                      </BotaoCopiar>
                       <button type="button" className="pf-btn pf-btn--ghost" onClick={ocultar}>Ocultar</button>
                     </div>
                   </div>

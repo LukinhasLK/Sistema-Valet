@@ -679,7 +679,7 @@ export function Perdidinho({
   }, [parado, olharLivre]);
 
   return (
-    <pf-perdidinho {...(decorativo ? { 'aria-hidden': true } : { role: 'img', 'aria-label': 'Perdidinho, o guia do Park Flash' })} data-humor={humor} data-olhos={tipoOlhos} data-sobrancelhas={tipoSobrancelhas ?? undefined}>
+    <pf-perdidinho {...(decorativo ? { 'aria-hidden': 'true' } : { role: 'img', 'aria-label': 'Perdidinho, o guia do Park Flash' })} data-humor={humor} data-olhos={tipoOlhos} data-sobrancelhas={tipoSobrancelhas ?? undefined}>
       <svg ref={svg} className={`perdidinho${parado ? '' : ' perdidinho--vivo'}`} viewBox="0 0 64 64" width={tamanho} height={tamanho} aria-hidden="true" focusable="false">
         <defs>
           <linearGradient id={`${id}-face`} x1="0" y1="0" x2="1" y2="1">

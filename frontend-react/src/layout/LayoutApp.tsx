@@ -23,7 +23,7 @@ import './app-layout.scss';
  * Ao trocar de tela, título, filtros, indicadores, cartões e linhas entram em cascata curta.
  * Fica dentro do mesmo Suspense da tela: só roda depois que a tela carregada aparece.
  */
-function MovimentoDeRota({ conteudo }: { conteudo: React.RefObject<HTMLElement> }) {
+function MovimentoDeRota({ conteudo }: { conteudo: React.RefObject<HTMLElement | null> }) {
   const { pathname } = useLocation();
   useLayoutEffect(() => {
     const pagina = conteudo.current;
@@ -44,7 +44,7 @@ function CarregandoTela() {
   );
 }
 
-function Tela({ conteudo }: { conteudo: React.RefObject<HTMLElement> }) {
+function Tela({ conteudo }: { conteudo: React.RefObject<HTMLElement | null> }) {
   return (
     <Suspense fallback={<CarregandoTela />}>
       <Outlet />

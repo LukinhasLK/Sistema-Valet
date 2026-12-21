@@ -12,7 +12,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
  */
 
 interface Opcoes {
-  raiz: RefObject<HTMLElement>;
+  raiz: RefObject<HTMLElement | null>;
   /** Tempo (ms) no estado atual até `aoPassar`. */
   atraso: number;
   /** Identifica o estado atual: ao mudar, o tempo recomeça. */
