@@ -3,7 +3,7 @@ import { Usuario } from '../modelos';
 import { api, aoSerNegado, configurarApi, ErroHttp } from '../servicos/api';
 import { permissoesDe, podeAcessar, registrarLeitorDePermissoes } from '../servicos/permissoes';
 import { desligarPushDaSessao, liberarAparelhoDeOutroUsuario } from '../servicos/push-dispositivo';
-import { carregar, remover, salvar } from '../servicos/storage';
+import { carregar, chaveSalva, remover, salvar } from '../servicos/storage';
 import { onboardingServico } from '../onboarding/estado';
 import { memoriaServico } from '../servicos/falas-estado';
 import { descartarRascunhosDoUsuario } from '../servicos/rascunho-ficha';
@@ -15,6 +15,8 @@ import { unidadesServico } from './unidades';
 import { usuariosServico } from './usuarios';
 
 const CHAVE_TOKEN = 'parkflash.token';
+/** Nome real da chave no localStorage (o storage acrescenta a versão). */
+const CHAVE_TOKEN_SALVA = chaveSalva(CHAVE_TOKEN);
 
 interface RespostaLogin {
   token: string;
@@ -75,7 +77,9 @@ export const authServico = {
       await carregarDados(resposta.usuario);
       return true;
     } catch (erro) {
-      authServico.logout();
+      // Não é um "sair": se a senha foi aceita mas a carga dos dados falhou (sinal ruim), os rascunhos
+      // de ficha ficam. É justamente o caso que o rascunho protege.
+      encerrarSessao(false);
       if (erro instanceof ErroHttp && erro.status === 401) return false;
       throw erro;
     }
@@ -164,15 +168,45 @@ function encerrarSessao(revogarPush: boolean): void {
     memoriaServico.esquecer(usuario.id); // "já falei" do Perdidinho
   }
   remover(CHAVE_TOKEN);
+  limparSessaoEmMemoria();
+}
+
+/** Zera o que esta aba tem em memória, sem tocar no token salvo (que pode já ser de outra sessão). */
+function limparSessaoEmMemoria(): void {
   useAuth.setState({ token: null, usuario: null, semConexao: false });
   [unidadesServico, manobristasServico, sociosServico, fichasServico, despesasServico, usuariosServico].forEach((s) => s.limpar());
   onboardingServico.encerrarSessao();
+}
+
+/**
+ * O token salvo mudou em OUTRA aba deste navegador (o evento `storage` não dispara na aba que mudou).
+ * - Saiu lá: esta aba sai também, em vez de continuar mostrando e alterando dados de quem já saiu.
+ * - Entrou lá (outro usuário ou novo login): esta aba recarrega e abre com a sessão nova, sem misturar
+ *   dados de um usuário com o token de outro.
+ * `valorSalvo` é o texto como está no localStorage (JSON) ou null quando a chave foi apagada.
+ */
+export function aoMudarSessaoEmOutraAba(valorSalvo: string | null, recarregar: () => void = () => window.location.reload()): void {
+  let novo: string | null;
+  try {
+    novo = valorSalvo ? (JSON.parse(valorSalvo) as string | null) : null;
+  } catch {
+    novo = null; // valor ilegível: trata como "saiu"
+  }
+  if (novo === useAuth.getState().token) return;
+  limparSessaoEmMemoria();
+  if (novo) recarregar();
 }
 
 if (typeof window !== 'undefined') {
   const aoVoltar = () => { if (!document.hidden) void authServico.atualizarPermissoes(); };
   window.addEventListener('focus', aoVoltar);
   document.addEventListener('visibilitychange', aoVoltar);
+  // `key === null`: o armazenamento inteiro foi limpo em outra aba.
+  window.addEventListener('storage', (evento) => {
+    if (evento.storageArea !== localStorage) return;
+    if (evento.key === null) aoMudarSessaoEmOutraAba(null);
+    else if (evento.key === CHAVE_TOKEN_SALVA) aoMudarSessaoEmOutraAba(evento.newValue);
+  });
 }
 // Um 403 sugere que a permissão mudou: relê agora (o /auth/me em si nunca dispara isso, para não entrar em laço).
 aoSerNegado((caminho) => { if (!caminho.endsWith('/auth/me')) void authServico.atualizarPermissoes(INTERVALO_APOS_403_MS); });
