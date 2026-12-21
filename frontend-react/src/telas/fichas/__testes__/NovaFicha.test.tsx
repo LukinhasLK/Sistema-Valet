@@ -7,6 +7,7 @@ import { fichasServico, useFichas } from '../../../nucleo/estado/fichas';
 import { useManobristas } from '../../../nucleo/estado/manobristas';
 import { useUnidades } from '../../../nucleo/estado/unidades';
 import type { Ficha, NivelAcesso } from '../../../nucleo/modelos';
+import { ErroHttp } from '../../../nucleo/servicos/api';
 import NovaFicha, { TEXTO_PAGO_DATA_FUTURA } from '../NovaFicha';
 
 // O Perdidinho de verdade (GSAP) não interessa aqui.
@@ -81,6 +82,43 @@ describe('NovaFicha', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lançar Ficha' }));
     await waitFor(() => expect(adicionar).toHaveBeenCalledTimes(1));
     expect(adicionar.mock.calls[0][0].valorDinheiro).toBe(300);
+  });
+
+  describe('edição recusada por diária já paga', () => {
+    const existente = {
+      id: 7, data: '2026-12-01', unidadeId: 1, turno: 'dia', fichaInicio: 1, fichaFim: 11, fichasCanceladas: 0, totalCarros: 10,
+      valorDinheiro: 500, valorCartao: 0, valorPix: 0, taxaMaquininha: 2, manobristas: [{ manobristaId: 5, diaria: 900, modalidade: 'DIARIA_FIXA' }],
+      despesasAdicionais: [], totalBruto: 500, totalLiquido: -400, situacao: 'EM_EDICAO',
+    } as unknown as Ficha;
+    const RECUSA = 'A diária de Zé já foi paga. Estorne o pagamento e depois corrija o valor aqui na ficha.';
+
+    function editar() {
+      entrar('Proprietário');
+      useFichas.setState({ fichas: [existente] });
+      vi.spyOn(fichasServico, 'atualizar').mockRejectedValue(new ErroHttp(409, { mensagem: RECUSA }));
+      render(
+        <MemoryRouter initialEntries={['/app/fichas/7/editar']}>
+          <Routes><Route path="/app/fichas/:id/editar" element={<NovaFicha />} /></Routes>
+        </MemoryRouter>,
+      );
+    }
+
+    it('mudou só o valor: mostra o motivo e não oferece "Corrigir data"', async () => {
+      const erro = vi.spyOn(avisos, 'erro');
+      editar();
+      fireEvent.change(screen.getByLabelText('Custo informado (R$)'), { target: { value: '90' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Salvar alterações' }));
+      await waitFor(() => expect(erro).toHaveBeenCalledTimes(1));
+      expect((erro.mock.calls[0][0] as ErroHttp).status).toBe(409);
+      expect(screen.queryByRole('button', { name: 'Corrigir data' })).toBeNull();
+    });
+
+    it('mudou a data: continua oferecendo "Corrigir data"', async () => {
+      editar();
+      fireEvent.click(screen.getByRole('radio', { name: /Noite/i }));
+      fireEvent.click(screen.getByRole('button', { name: 'Salvar alterações' }));
+      expect(await screen.findByRole('button', { name: 'Corrigir data' })).toBeTruthy();
+    });
   });
 
   it('gerente com valores liberados continua vendo o resumo e o saldo', () => {

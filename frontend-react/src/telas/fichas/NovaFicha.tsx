@@ -498,8 +498,9 @@ export default function NovaFicha() {
       if (emEdicao) await fichasServico.atualizar({ ...dados, id: emEdicao.id });
       else await fichasServico.adicionar(dados);
     } catch (erro) {
-      // Diárias já reconhecidas: o proprietário pode seguir pelo "Corrigir data".
-      if (emEdicao && nivel === 'Proprietário' && erro instanceof ErroHttp && erro.status === 409) {
+      // Diárias já reconhecidas: o proprietário pode seguir pelo "Corrigir data", mas só quando foi a data ou o turno que mudou.
+      const mudouDataOuTurno = emEdicao && (dados.data !== emEdicao.data || dados.turno !== emEdicao.turno);
+      if (mudouDataOuTurno && nivel === 'Proprietário' && erro instanceof ErroHttp && erro.status === 409) {
         setEdicaoBarrada(mensagemDeErro(erro));
         return;
       }
@@ -942,13 +943,15 @@ export default function NovaFicha() {
                 Voltar
               </button>
             )}
+            {/* `key` diferente nos dois: sem ela o React reaproveita o mesmo botão, que vira "submit" no meio do toque,
+                e o "Continuar" da etapa 4 salvava a ficha sem mostrar o Resumo. */}
             {etapa < ETAPAS.length - 1 ? (
-              <button type="button" className="pf-btn pf-btn--primary nav-etapas__principal" onClick={avancar}>
+              <button key="continuar" type="button" className="pf-btn pf-btn--primary nav-etapas__principal" onClick={avancar}>
                 Continuar
                 <Icone nome="avancar" tamanho={16} />
               </button>
             ) : (
-              <button type="submit" className="pf-btn pf-btn--primary nav-etapas__principal" disabled={salvando || semUnidade} aria-busy={salvando || undefined}>
+              <button key="lancar" type="submit" className="pf-btn pf-btn--primary nav-etapas__principal" disabled={salvando || semUnidade} aria-busy={salvando || undefined}>
                 {salvando ? 'Salvando…' : emEdicao ? 'Salvar' : 'Lançar ficha'}
                 {!salvando && <Icone nome="check" tamanho={16} />}
               </button>

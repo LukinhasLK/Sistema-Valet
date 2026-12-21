@@ -506,6 +506,36 @@ try {
   const linhas = await prop.$$eval('.linha-tempo li', (l) => l.map((x) => x.textContent)).catch(() => []);
   ok('Histórico do detalhe mostra "Data corrigida" com o motivo', linhas.some((t) => t.includes('Data corrigida') && t.includes('Data lançada errada')), linhas[linhas.length - 1] ?? '');
   ok('Sem erros de JavaScript (corrigir data)', prop.erros.length === 0, prop.erros.join(' | '));
+  // Celular: o "Continuar" da penúltima etapa mostra o Resumo; quem salva é só o botão do Resumo.
+  // Depois, o caso da diária paga com valor errado: estorna e corrige o valor na própria ficha.
+  const cel = await abrir('lucasrodrigues.10@icloud.com', 390);
+  const chamar = (metodo, rota, corpo) => cel.evaluate(async (metodo, rota, corpo) => {
+    const token = JSON.parse(localStorage.getItem('parkflash.v3.token'));
+    const resposta = await fetch(`/api${rota}`, { method: metodo, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: corpo ? JSON.stringify(corpo) : undefined });
+    return resposta.json();
+  }, metodo, rota, corpo);
+  const hojeCel = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+  const unidadeCel = (await chamar('POST', '/unidades', { nome: 'Unidade do celular', endereco: 'Rua A' })).id;
+  const pessoaCel = (await chamar('POST', '/manobristas', { nome: 'Manobrista do celular' })).id;
+  const fichaCel = (await chamar('POST', '/fichas', { data: hojeCel, unidadeId: unidadeCel, turno: 'dia', fichaInicio: 0, fichaFim: 10, taxaMaquininha: 2,
+    valorDinheiro: 2000, manobristas: [{ manobristaId: pessoaCel, diaria: 900, pagaNaFicha: true, formaPagamento: 'PIX' }] })).id;
+  const pagoCel = (await chamar('GET', `/pagamentos-manobristas/historico?manobristaId=${pessoaCel}`)).itens[0].id;
+  await chamar('POST', `/pagamentos-manobristas/historico/${pagoCel}/estorno`, { motivo: 'Valor digitado errado' });
+  let gravacoes = 0;
+  cel.on('request', (q) => { if (q.method() === 'PUT' && q.url().includes('/fichas/')) gravacoes++; });
+  await cel.goto(`${BASE}/app/fichas/${fichaCel}/editar`, { waitUntil: 'networkidle0' }); await esp(500);
+  for (let i = 0; i < 4; i++) {
+    if (i === 3) {
+      await cel.$eval('input[id^="custo-"]', (e) => { e.focus(); e.select(); });
+      await cel.keyboard.press('Backspace'); await cel.keyboard.type('90');
+    }
+    await cel.$eval('.nav-etapas__principal', (e) => e.scrollIntoView({ block: 'center' })); await esp(150);
+    await cel.tap('.nav-etapas__principal'); await esp(500);
+  }
+  ok('Celular: o último "Continuar" mostra o Resumo sem salvar', gravacoes === 0 && /etapa 5 de 5/i.test(await cel.evaluate(() => document.body.innerText)), `${gravacoes} gravações, ${cel.url()}`);
+  await cel.tap('.nav-etapas__principal'); await esp(900);
+  const diariaCel = (await chamar('GET', `/pagamentos-manobristas/diarias?manobristaId=${pessoaCel}`)).itens[0];
+  ok('Depois do estorno, o valor da diária é corrigido na ficha', gravacoes === 1 && diariaCel.saldo === 90, `${gravacoes} gravações, a pagar ${diariaCel.saldo}`);
 } catch (e) { r.push(`❌ ERRO NO ROTEIRO: ${e.message}`); }
 console.log(r.join('\n'));
 await b.close();

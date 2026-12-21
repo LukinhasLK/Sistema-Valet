@@ -198,8 +198,8 @@ export const AJUDA: RespostaAjuda[] = [
   {
     id: 'estornar-pagamento',
     pergunta: 'Como desfaço um pagamento registrado?',
-    resposta: 'Na aba Histórico, abra o pagamento em Detalhes e clique em Estornar registro, informando o motivo. As diárias voltam ao saldo pendente.',
-    termos: ['estornar', 'estorno', 'desfazer', 'pagamento errado', 'paguei errado', 'historico', 'histórico', 'cancelar pagamento'],
+    resposta: 'Na aba Histórico, abra o pagamento em Detalhes e clique em Estornar registro, informando o motivo. As diárias voltam ao saldo pendente. Se o valor estava errado, edite a ficha, corrija o custo do manobrista e pague de novo.',
+    termos: ['valor errado', 'corrigir valor', 'estornar', 'estorno', 'desfazer', 'pagamento errado', 'paguei errado', 'historico', 'histórico', 'cancelar pagamento'],
     rota: '/app/pagamentos-manobristas',
     rotulo: 'Ver pagamentos',
     niveis: GESTAO,

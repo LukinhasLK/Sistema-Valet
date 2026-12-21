@@ -182,7 +182,7 @@ public class FichaService {
         exigirDentroDoLimite(perm, pedido.data(), pedido.turno());
         exigirPodeEditar(perm);
         exigirEdicao(ficha);
-        verificarDiariasReconhecidas(id, ficha, pedido);
+        String correcao = acompanharDiariasReconhecidas(id, ficha, pedido, perm, ator);
         if (!ficha.getData().equals(pedido.data()) || !ficha.getUnidadeId().equals(pedido.unidadeId())) {
             financeiroEventos.exigirDentroDoEvento(EventoFinanceiroService.Registro.FICHA, id, pedido.data(), pedido.unidadeId());
         }
@@ -198,7 +198,7 @@ public class FichaService {
             throw duplicada();
         }
         preencher(ficha, pedido);
-        auditar(ficha, ator.id(), "ALTERAR", null);
+        auditar(ficha, ator.id(), "ALTERAR", correcao);
         return FichaResponse.de(ficha).para(perm);
     }
 
@@ -451,21 +451,46 @@ public class FichaService {
         fichas.bloquearId(id).orElseThrow(() -> new NaoEncontradoException("Ficha não encontrada."));
     }
 
-    private void verificarDiariasReconhecidas(long id, Ficha ficha, FichaRequest pedido) {
-        List<FichaManobrista> diarias = jdbc.sql("SELECT manobrista_id, custo FROM diaria_a_pagar WHERE ficha_id = :id")
-                .param("id", id)
-                .query((rs, linha) -> new FichaManobrista(rs.getLong("manobrista_id"), rs.getBigDecimal("custo")))
-                .list();
+    /**
+     * As diárias já reconhecidas travam data, unidade, turno, equipe e valores da ficha. A exceção é o valor de uma
+     * diária cujo pagamento foi estornado: ele é corrigido aqui e o saldo a pagar acompanha a ficha.
+     *
+     * @return o que registrar no histórico da ficha, ou null se nenhum valor foi corrigido
+     */
+    private String acompanharDiariasReconhecidas(long id, Ficha ficha, FichaRequest pedido, PermissoesEfetivas perm, UsuarioLogado ator) {
+        List<DiariaDaFicha> diarias = jdbc.sql("""
+                SELECT d.manobrista_id, m.nome, d.custo, d.pagamento_ativo_id IS NOT NULL AS paga,
+                       EXISTS (SELECT 1 FROM pagamento_manobrista_item i WHERE i.diaria_id = d.id) AS ja_paga
+                FROM diaria_a_pagar d JOIN manobrista m ON m.id = d.manobrista_id
+                WHERE d.ficha_id = :id ORDER BY d.manobrista_id
+                """).param("id", id).query(DiariaDaFicha.class).list();
         List<ManobristaFichaDto> equipe = Objects.requireNonNullElse(pedido.manobristas(), List.of());
-        for (FichaManobrista diaria : diarias) {
-            if (!ficha.getData().equals(pedido.data()) || !ficha.getUnidadeId().equals(pedido.unidadeId())
-                    || ficha.getTurno() != pedido.turno()
-                    || equipe.stream().noneMatch(m -> m.manobristaId().equals(diaria.getManobristaId())
-                        && CalculoFicha.arredondar(m.diaria()).compareTo(diaria.getDiaria()) == 0)) {
-                throw new ConflitoException("Esta ficha tem diárias reconhecidas. Para mudar a unidade ou as diárias, anule as diárias em Pagamentos de manobristas (as já pagas não podem ser anuladas). Para corrigir só a data ou o turno, o proprietário pode usar Corrigir data.");
+        boolean mesmoTurno = ficha.getData().equals(pedido.data()) && ficha.getUnidadeId().equals(pedido.unidadeId())
+                && ficha.getTurno() == pedido.turno();
+        boolean podeCorrigirValor = ator.nivel() != NivelAcesso.OPERADOR && perm.pagarManobristas();
+        var corrigidas = new java.util.ArrayList<String>();
+        for (DiariaDaFicha diaria : diarias) {
+            BigDecimal valor = equipe.stream().filter(m -> m.manobristaId().equals(diaria.manobristaId())).findFirst()
+                    .map(m -> CalculoFicha.arredondar(m.diaria())).orElse(null);
+            if (mesmoTurno && valor != null && valor.compareTo(diaria.custo()) == 0) continue;
+            boolean soMudouOValor = mesmoTurno && valor != null && valor.signum() > 0;
+            if (soMudouOValor && diaria.paga()) {
+                throw new ConflitoException("A diária de " + diaria.nome() + " já foi paga. Estorne o pagamento em Pagamentos de manobristas (aba Histórico) e depois corrija o valor aqui na ficha.");
             }
+            if (soMudouOValor && diaria.jaPaga() && podeCorrigirValor
+                    && pagamentos.corrigirValorEstornado(id, diaria.manobristaId(), valor)) {
+                corrigidas.add(diaria.nome());
+                continue;
+            }
+            throw new ConflitoException("Esta ficha tem diárias reconhecidas. Para mudar a unidade ou as diárias, anule as diárias em Pagamentos de manobristas (as já pagas não podem ser anuladas). Para corrigir só a data ou o turno, o proprietário pode usar Corrigir data.");
         }
+        if (corrigidas.isEmpty()) return null;
+        // Sem os valores: quem não pode ver dinheiro também lê este histórico. O valor antigo está no pagamento estornado.
+        String texto = "Valor da diária corrigido depois do estorno: " + String.join(", ", corrigidas) + ".";
+        return texto.length() <= 500 ? texto : texto.substring(0, 499) + "…";
     }
+
+    private record DiariaDaFicha(Long manobristaId, String nome, BigDecimal custo, boolean paga, boolean jaPaga) {}
 
     private Ficha buscar(Long id) {
         return fichas.findById(id).filter(ficha -> ficha.getSituacao() != SituacaoFicha.CANCELADA).orElseThrow(() -> new NaoEncontradoException("Ficha não encontrada."));

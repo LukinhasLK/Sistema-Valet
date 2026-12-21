@@ -383,7 +383,7 @@ export default function PagamentosManobristas() {
     void executar(async () => {
       abrirHistorico(await pagamentosServico.estornar(pagamento.id, motivo.trim()));
       setSelecao([]);
-      avisos.sucesso('Estorno registrado. As diárias voltaram ao saldo pendente.');
+      avisos.sucesso('Estorno registrado. As diárias voltaram ao saldo pendente. Se o valor estava errado, corrija na ficha.');
       await carregar();
     });
   }
