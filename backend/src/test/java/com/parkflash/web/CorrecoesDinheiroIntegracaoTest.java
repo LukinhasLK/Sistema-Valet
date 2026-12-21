@@ -140,6 +140,63 @@ class CorrecoesDinheiroIntegracaoTest {
         assertThat(diariasDaFicha(ficha)).isOne();
     }
 
+    /** O caso do dono: valor da diária digitado errado e já marcado como pago; estorna e corrige na própria ficha. */
+    @Test
+    void depoisDoEstornoOValorDaDiariaPodeSerCorrigidoNaFicha() throws Exception {
+        String dono = login("lucasrodrigues.10@icloud.com");
+        long unidade = novaUnidade(dono);
+        long pessoa = novoManobrista(dono);
+        long ficha = criar("/api/fichas", ficha(hoje, unidade, pessoa, "900", "\"pagaNaFicha\":true,\"formaPagamento\":\"PIX\","), dono);
+        String certa = ficha(hoje, unidade, pessoa, "90", "");
+
+        // com o pagamento valendo, o valor não muda e a mensagem diz o que fazer
+        mvc.perform(com(put("/api/fichas/" + ficha), dono).content(certa)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.mensagem", org.hamcrest.Matchers.containsString("Estorne o pagamento")));
+
+        long pagamento = jdbc.sql("SELECT pagamento_ativo_id FROM diaria_a_pagar WHERE ficha_id = :id").param("id", ficha)
+                .query(Long.class).single();
+        mvc.perform(com(post(API + "/historico/" + pagamento + "/estorno"), dono).content("{\"motivo\":\"Valor digitado errado\"}"))
+                .andExpect(status().isOk());
+
+        // zerar deixaria a diária sem valor a pagar: continua recusado
+        mvc.perform(com(put("/api/fichas/" + ficha), dono).content(ficha(hoje, unidade, pessoa, "0", "")))
+                .andExpect(status().isConflict());
+        mvc.perform(com(put("/api/fichas/" + ficha), dono).content(certa)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.manobristas[0].diaria").value(90));
+
+        // o saldo a pagar acompanha o valor novo
+        JsonNode diaria = corpo(mvc.perform(com(get(API + "/diarias").param("manobristaId", Long.toString(pessoa)), dono))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))).get("itens").get(0);
+        assertThat(diaria.get("custo").decimalValue()).isEqualByComparingTo("90");
+        assertThat(diaria.get("saldo").decimalValue()).isEqualByComparingTo("90");
+
+        // o pagamento estornado guarda o valor que foi registrado na época
+        JsonNode antigo = corpo(mvc.perform(com(get(API + "/historico/" + pagamento), dono)).andExpect(status().isOk()));
+        assertThat(antigo.get("valor").decimalValue()).isEqualByComparingTo("900");
+        assertThat(antigo.get("itens").get(0).get("valor").decimalValue()).isEqualByComparingTo("900");
+        assertThat(jdbc.sql("SELECT justificativa FROM ficha_historico WHERE ficha_id = :id AND acao = 'ALTERAR'").param("id", ficha)
+                .query(String.class).single()).contains("depois do estorno");
+
+        // e a diária pode ser paga de novo, com o valor certo
+        String dados = """
+                {"operacao":"%s","manobristaId":%d,"diarias":[{"id":%d,"revisao":%d}],"data":"%s","forma":"PIX","efetuado":true,"valor":90}
+                """.formatted(UUID.randomUUID(), pessoa, diaria.get("id").asLong(), diaria.get("revisao").asInt(), hoje);
+        mvc.perform(multipart(API).file(new org.springframework.mock.web.MockMultipartFile("dados", "", "application/json", dados.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+                .header("Authorization", "Bearer " + dono)).andExpect(status().isOk()).andExpect(jsonPath("$.valor").value(90));
+    }
+
+    /** Diária nunca paga continua pelo caminho da anulação: o reconhecimento tem de ser refeito. */
+    @Test
+    void diariaPendenteNaoMudaDeValorDiretoNaFicha() throws Exception {
+        String dono = login("lucasrodrigues.10@icloud.com");
+        long unidade = novaUnidade(dono);
+        long pessoa = novoManobrista(dono);
+        long ficha = criar("/api/fichas", ficha(hoje, unidade, pessoa, "900", "\"pagaNaFicha\":false,"), dono);
+        mvc.perform(com(put("/api/fichas/" + ficha), dono).content(ficha(hoje, unidade, pessoa, "90", "")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.mensagem", org.hamcrest.Matchers.containsString("anule")));
+    }
+
     @Test
     void fichaCanceladaLiberaOTurno() throws Exception {
         String dono = login("lucasrodrigues.10@icloud.com");

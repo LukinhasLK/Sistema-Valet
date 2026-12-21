@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../estado/auth';
-import { api } from './api';
+import { aoAlterarDados, api } from './api';
 import { podeAcessar } from './permissoes';
 
 const URL = '/notificacoes';
@@ -33,8 +33,37 @@ export interface PreferenciaNotificacao {
 /** Pedidos de recontagem (ex.: depois de marcar como lida). */
 const ouvintesRecarga = new Set<() => void>();
 
+/**
+ * Depois de uma ação (fechar ficha, pagar diária), o servidor pode ter criado ou resolvido avisos: reconta e recarrega
+ * a lista um instante depois. O relógio é único: várias ações seguidas (e os dois ajudantes montados) viram uma busca só.
+ * Ler avisos já reconta sozinho.
+ */
+let esperaRecarga: ReturnType<typeof setTimeout> | undefined;
+function recontarAposAlterar(caminho: string): void {
+  if (caminho.startsWith(URL)) return;
+  clearTimeout(esperaRecarga);
+  esperaRecarga = setTimeout(() => {
+    esperaRecarga = undefined;
+    ouvintesRecarga.forEach((ouvinte) => ouvinte());
+  }, 800);
+}
+
 export const notificacoesServico = {
+  /** Reconta as não lidas e recarrega a lista de avisos da gaveta. */
   atualizarContador: () => ouvintesRecarga.forEach((ouvinte) => ouvinte()),
+  /**
+   * O assunto foi resolvido nesta tela (ex.: a ficha foi fechada): marca como lidas as notificações não lidas
+   * dessas categorias que apontam para ele, para a gaveta não seguir pedindo uma ação que já foi feita.
+   * Falha em silêncio (é só arrumação; o aviso continua na central).
+   */
+  async resolver(destino: Notificacao['destino'], destinoId: number, categorias: Categoria[]): Promise<void> {
+    try {
+      const naoLidas = await notificacoesServico.listar(true);
+      const resolvidas = naoLidas.filter((n) => n.destino === destino && n.destinoId === destinoId && categorias.includes(n.categoria));
+      await Promise.all(resolvidas.map((n) => notificacoesServico.ler(n.id).catch(() => undefined)));
+      if (resolvidas.length) notificacoesServico.atualizarContador();
+    } catch { /* sem conexão: fica para a próxima leitura */ }
+  },
   listar: (soNaoLidas: boolean, antes?: number) => api.get<Notificacao[]>(URL, { naoLidas: soNaoLidas, antes }),
   ler: (id?: number) => api.put<void>(id === undefined ? `${URL}/leitura` : `${URL}/${id}/leitura`, {}),
   preferencias: () => api.get<PreferenciaNotificacao[]>(`${URL}/preferencias`),
@@ -70,9 +99,11 @@ export function useTotalNaoLidas(): number | null {
     const intervalo = setInterval(buscar, 30_000);
     window.addEventListener('focus', buscar);
     ouvintesRecarga.add(buscar);
+    const pararDeOuvir = aoAlterarDados(recontarAposAlterar);
     if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', doWorker);
     return () => {
       atual?.abort();
+      pararDeOuvir();
       clearInterval(intervalo);
       window.removeEventListener('focus', buscar);
       ouvintesRecarga.delete(buscar);
@@ -127,7 +158,15 @@ export function useAvisos(painelAberto: boolean): Avisos {
   const [itens, setItens] = useState<Notificacao[]>([]);
   const [carregado, setCarregado] = useState(false);
   const [nova, setNova] = useState<Notificacao | null>(null);
+  /** Muda a cada pedido de recarga: a lista é buscada de novo mesmo quando o total não mudou (aviso resolvido e outro novo). */
+  const [versao, setVersao] = useState(0);
   const maiorVisto = useRef<number | null>(null);
+
+  useEffect(() => {
+    const recarregar = () => setVersao((n) => n + 1);
+    ouvintesRecarga.add(recarregar);
+    return () => { ouvintesRecarga.delete(recarregar); };
+  }, []);
 
   useEffect(() => {
     maiorVisto.current = null;
@@ -156,7 +195,7 @@ export function useAvisos(painelAberto: boolean): Avisos {
       } catch { /* sem lista: o contador continua valendo */ }
     })();
     return () => controle.abort();
-  }, [conta, total, painelAberto]);
+  }, [conta, total, painelAberto, versao]);
 
   const marcarLidas = useCallback(async () => {
     await notificacoesServico.ler();

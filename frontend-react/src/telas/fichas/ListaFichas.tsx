@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { AnimatePresence, motion } from 'motion/react';
 import { BarraFiltros, FiltroPilula } from '../../compartilhado/BarraFiltros';
 import { CabecalhoPagina } from '../../compartilhado/CabecalhoPagina';
 import { CartaoKpi } from '../../compartilhado/CartaoKpi';
@@ -15,22 +16,27 @@ import { Paginacao, usePaginar } from '../../compartilhado/Paginacao';
 import { IconeSituacao, Situacao } from '../../compartilhado/Situacao';
 import { lerFiltro, useFiltrosUrl } from '../../compartilhado/useFiltrosUrl';
 import { DicaContextual } from '../../layout/TourGuiado';
-import { useNivel } from '../../nucleo/estado/auth';
+import { ErroHttp, mensagemDeErro } from '../../nucleo/servicos/api';
+import { useNivel, usePermissoes } from '../../nucleo/estado/auth';
 import { avisos } from '../../nucleo/estado/aviso';
 import { useDespesas } from '../../nucleo/estado/despesas';
 import { anosDisponiveis, filtrarFichas, fichasServico, periodoReferencia, resumirFichas, useFichas } from '../../nucleo/estado/fichas';
 import { useIsMobile } from '../../nucleo/estado/layout';
 import { nomeManobrista, useManobristas } from '../../nucleo/estado/manobristas';
 import { nomeUnidade, useUnidades } from '../../nucleo/estado/unidades';
-import { AcaoFicha, Ficha, MODALIDADES_CUSTO, RegistroFicha, SituacaoFicha } from '../../nucleo/modelos';
+import { AcaoFicha, Ficha, MODALIDADES_CUSTO, RegistroFicha, SituacaoFicha, valoresOcultos } from '../../nucleo/modelos';
 import { calcLiquidoCartao, calcTaxaDescontada, calcTotalDespesas, calcTotalDiarias } from '../../nucleo/servicos/calc';
 import { falaEventos, useFalaEvento } from '../../nucleo/servicos/falas-estado';
+import { fichaForaDoPadrao, textoForaDoPadrao } from '../../nucleo/servicos/falas-mes';
 import { notificacoesServico } from '../../nucleo/servicos/notificacoes';
 import { MESES, TODAS_UNIDADES } from '../../nucleo/servicos/periodo';
 import { podeAcessar } from '../../nucleo/servicos/permissoes';
+import { recadoDiasFichas } from '../../nucleo/servicos/permissoes-perfil';
+import { reagir } from '../../nucleo/servicos/reacoes';
 import { agruparFichas, diaCurto, GrupoFichas, ModoAgrupar, MODOS_AGRUPAR, situacaoDe } from './agrupar';
+import { CorrigirDataDialogo } from './CorrigirDataDialogo';
 import { FichaPapel } from './FichaPapel';
-import { reduzido } from '../../compartilhado/movimento';
+import { reduzido, TRANSICAO } from '../../compartilhado/movimento';
 import './fichas-list.scss';
 
 const ROTULOS: Record<AcaoFicha, string> = {
@@ -40,7 +46,7 @@ const ROTULOS: Record<AcaoFicha, string> = {
 const EVENTOS: Record<string, string> = {
   CRIAR: 'Registrou a ficha', ALTERAR: 'Alterou a ficha', CANCELAR: 'Cancelou a ficha',
   ENVIAR: 'Enviou para conferência', FECHAR: 'Fechou a ficha',
-  DEVOLVER: 'Devolveu para edição', REABRIR: 'Reabriu a ficha', DIVERGENCIA: 'Sinalizou divergência financeira',
+  DEVOLVER: 'Devolveu para edição', REABRIR: 'Reabriu a ficha', CORRIGIR_DATA: 'Data corrigida', DIVERGENCIA: 'Sinalizou divergência financeira',
 };
 const SITUACOES: (SituacaoFicha | 'TODAS')[] = ['TODAS', 'PRONTA', 'EM_EDICAO', 'FECHADA', 'CANCELADA'];
 const ROTULO_SITUACAO_FILTRO: Record<SituacaoFicha | 'TODAS', string> = {
@@ -52,6 +58,9 @@ const ETAPAS: { situacao: SituacaoFicha; rotulo: string }[] = [
   { situacao: 'PRONTA', rotulo: 'Conferência' },
   { situacao: 'FECHADA', rotulo: 'Fechada' },
 ];
+
+/** Quanto o recado "Ficha lançada… Bom trabalho!" fica à vista. */
+export const RECADO_MS = 6000;
 
 const emEdicao = (ficha: Ficha) => !ficha.situacao || ficha.situacao === 'EM_EDICAO';
 const classeSaldo = (valor: number) => (valor < 0 ? 'pf-money--neg' : 'pf-money--pos');
@@ -81,13 +90,17 @@ export default function ListaFichas() {
   const isMobile = useIsMobile();
   const navegar = useNavigate();
   const nivel = useNivel();
+  const permissoes = usePermissoes();
   const todas = useFichas((s) => s.fichas);
   const despesas = useDespesas((s) => s.despesas);
   const unidades = useUnidades((s) => s.unidades);
   const manobristas = useManobristas((s) => s.manobristas);
   const anos = useMemo(() => anosDisponiveis(todas, despesas), [todas, despesas]);
-  const podeEditar = podeAcessar(nivel, 'fichas/:id/editar');
+  const podeEditar = podeAcessar(nivel, 'fichas/:id/editar', permissoes);
   const podeLancar = podeAcessar(nivel, 'fichas/nova');
+  const ehProprietario = nivel === 'Proprietário';
+  /** Gerente/operador sem nenhuma unidade liberada: não há o que lançar nem ver; explica o caminho. */
+  const semUnidade = (nivel === 'Gerente' || nivel === 'Operador') && !unidades.some((u) => u.ativa !== false);
   const [parametros, setParametros] = useSearchParams();
   const referencia = useMemo(() => periodoReferencia(todas), [todas]);
 
@@ -117,6 +130,11 @@ export default function ListaFichas() {
   const ordenadas = useMemo(() => grupos.flatMap((g) => g.fichas), [grupos]);
   const paginacao = usePaginar(ordenadas);
   const resumo = useMemo(() => resumirFichas(fichas), [fichas]);
+  /** Perfil sem "ver valores" (ou ficha que chegou sem dinheiro): some o que é faturamento e resultado, sem R$ 0,00 falso. */
+  const semDinheiro = !permissoes.verValores || fichas.some(valoresOcultos);
+  const recadoDias = recadoDiasFichas(permissoes.diasFichasPassadas);
+  /** Dinheiro de uma ficha, ou "—" quando está oculto para este perfil. */
+  const dinheiroDe = (ficha: Ficha, valor: number | null | undefined) => (valoresOcultos(ficha) ? '—' : moeda(valor));
   const custoManobrista = useMemo(
     () => calcTotalDiarias(fichas.flatMap((ficha) => ficha.manobristas.filter((linha) => linha.manobristaId === manobristaId))),
     [fichas, manobristaId],
@@ -142,6 +160,9 @@ export default function ListaFichas() {
   const [cursor, setCursor] = useState<number | null>(null);
   const [detalhe, setDetalhe] = useState<Ficha | null>(null);
   const [paraExcluir, setParaExcluir] = useState<Ficha | null>(null);
+  /** Proprietário: ficha cuja data está sendo corrigida / exclusão barrada por diárias reconhecidas. */
+  const [corrigindo, setCorrigindo] = useState<Ficha | null>(null);
+  const [exclusaoBarrada, setExclusaoBarrada] = useState<{ ficha: Ficha; mensagem: string } | null>(null);
   const [acao, setAcao] = useState<AcaoFicha | null>(null);
   const [justificativa, setJustificativa] = useState('');
   const [indicandoDivergencia, setIndicandoDivergencia] = useState(false);
@@ -167,13 +188,38 @@ export default function ListaFichas() {
     return `Ficha de ${unidade} lançada: ${lancada.carros} ${lancada.carros === 1 ? 'carro' : 'carros'}. Bom trabalho!`;
   }, [lancada, unidades]);
 
+  const [recadoPausado, setRecadoPausado] = useState(false);
+  /** Fechado pela pessoa: o foco (que estava no botão Fechar) vai para a lista, não se perde no topo da página. */
+  const fecharRecado = useCallback(() => {
+    const tinhaFoco = !!document.activeElement?.closest('.recado-lancada');
+    falaEventos.limparFichaLancada();
+    setRecadoPausado(false);
+    if (tinhaFoco && lista.current) {
+      lista.current.tabIndex = -1;
+      lista.current.focus({ preventScroll: true });
+    }
+  }, []);
+
+  // O recado some sozinho em ~6 s (o único retorno do lançamento). Com o ponteiro ou o foco nele, espera a pessoa terminar de ler.
+  useEffect(() => {
+    if (!recado || recadoPausado) return;
+    const espera = setTimeout(falaEventos.limparFichaLancada, RECADO_MS);
+    return () => clearTimeout(espera);
+  }, [recado, recadoPausado]);
+
+  // Fala 7: ficha PRONTA com muito menos carros que o habitual (mesmo dia da semana, unidade e turno), no detalhe da conferência.
+  const foraDoPadrao = useMemo(
+    () => (detalhe && podeEditar && situacaoDe(detalhe) === 'PRONTA' ? fichaForaDoPadrao(detalhe, todas) : null),
+    [detalhe, podeEditar, todas],
+  );
+
   // Leva o foco à etapa aberta (ou às ações) depois que ela aparece na tela.
   useEffect(() => {
     if (pedidoFoco) (focoEtapa.current ?? acoesDaFicha.current)?.focus({ preventScroll: acao === 'FECHAR' });
   }, [pedidoFoco, acao]);
 
   // No fechamento, a ficha de papel fica no fim do painel: rola até ela ao abrir a etapa e de novo
-  // no carimbo, para o rasgo e o Perdidinho comemorando acontecerem à vista.
+  // no carimbo, para o rasgo e o Perdidinho orgulhoso acontecerem à vista.
   useEffect(() => {
     if (acao !== 'FECHAR') return;
     const quadro = requestAnimationFrame(() => {
@@ -199,17 +245,25 @@ export default function ListaFichas() {
 
   // ?detalhe=ID abre a ficha (links das notificações, do painel e da paleta de comandos).
   const idDetalhe = Number(parametros.get('detalhe'));
+  const pedeCorrecao = useRef(false);
+  pedeCorrecao.current = !!parametros.get('corrigir');
   useEffect(() => {
     if (!Number.isSafeInteger(idDetalhe) || idDetalhe <= 0 || detalheAtual.current?.id === idDetalhe) return;
     let ativo = true;
-    fichasServico.detalhe(idDetalhe).then((f) => { if (ativo) abrirDetalhe(f); }).catch((e) => { if (ativo) avisos.erro(e); });
+    fichasServico.detalhe(idDetalhe).then((f) => {
+      if (!ativo) return;
+      abrirDetalhe(f);
+      // ?corrigir=1: vindo da edição barrada por diárias reconhecidas.
+      if (ehProprietario && f.situacao !== 'CANCELADA' && pedeCorrecao.current) setCorrigindo(f);
+      setParametros((p) => { const n = new URLSearchParams(p); n.delete('corrigir'); return n; }, { replace: true });
+    }).catch((e) => { if (ativo) avisos.erro(e); });
     return () => { ativo = false; };
-  }, [idDetalhe, abrirDetalhe]);
+  }, [idDetalhe, abrirDetalhe, ehProprietario, setParametros]);
 
   // Atalhos da lista: J/K percorrem, Enter abre, N cria (estilo Linear). No detalhe, J/K trocam de ficha.
   useEffect(() => {
     const aoTeclar = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || digitando(e.target) || paraExcluir) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || digitando(e.target) || paraExcluir || corrigindo || exclusaoBarrada) return;
       const tecla = e.key.toLowerCase();
       if (detalheAtual.current) {
         if (tecla !== 'j' && tecla !== 'k') return;
@@ -239,7 +293,7 @@ export default function ListaFichas() {
     };
     document.addEventListener('keydown', aoTeclar);
     return () => document.removeEventListener('keydown', aoTeclar);
-  }, [navegaveis, cursor, acao, indicandoDivergencia, paraExcluir, podeLancar, navegar, abrirDetalhe]);
+  }, [navegaveis, cursor, acao, indicandoDivergencia, paraExcluir, corrigindo, exclusaoBarrada, podeLancar, navegar, abrirDetalhe]);
 
   useEffect(() => setCursor(null), [fichas, paginacao.pagina]);
   useEffect(() => {
@@ -280,7 +334,7 @@ export default function ListaFichas() {
       if (acao === 'FECHAR') {
         // O momento do fechamento: o canhoto se destaca e a ficha é carimbada.
         setRasgando(true);
-        await new Promise((fim) => setTimeout(fim, reduzido() ? 600 : 1800)); // dá tempo de ver o carimbo e o Perdidinho comemorando
+        await new Promise((fim) => setTimeout(fim, reduzido() ? 600 : 1800)); // dá tempo de ver o carimbo e o Perdidinho orgulhoso
       }
       if (detalheAtual.current?.id === ficha.id) {
         abrirDetalhe(atual);
@@ -288,8 +342,14 @@ export default function ListaFichas() {
         requestAnimationFrame(() => { if (seloSituacao.current) pulso(seloSituacao.current); });
       }
       avisos.sucesso(acao === 'FECHAR' ? 'Ficha fechada.' : 'Situação da ficha atualizada.');
+      // Fechada ou devolvida, a ficha não está mais "aguardando fechamento": o aviso sai da gaveta.
+      if (acao === 'FECHAR' || acao === 'DEVOLVER') void notificacoesServico.resolver('FICHA', ficha.id, ['FICHA_AGUARDANDO_FECHAMENTO']);
+      // Fechar tem o Perdidinho da ficha de papel (orgulhoso); enviar e devolver, o da barra.
+      if (acao === 'ENVIAR') reagir('fichaEnviada');
+      else if (acao === 'DEVOLVER') reagir('fichaDevolvida');
     } catch (erro) {
       avisos.erro(erro);
+      reagir('erroAoSalvar');
     } finally {
       setAlterando(false);
     }
@@ -316,9 +376,26 @@ export default function ListaFichas() {
     try {
       await fichasServico.excluir(ficha.id);
       avisos.sucesso('Ficha cancelada.');
+      void notificacoesServico.resolver('FICHA', ficha.id, ['FICHA_AGUARDANDO_FECHAMENTO', 'PAGAMENTO_PENDENTE']);
     } catch (erro) {
-      avisos.erro(erro);
+      if (ehProprietario && erro instanceof ErroHttp && erro.status === 409) {
+        setExclusaoBarrada({ ficha, mensagem: mensagemDeErro(erro) });
+        reagir('exclusaoRecusada');
+      } else {
+        avisos.erro(erro);
+        reagir('erroAoSalvar');
+      }
     }
+  }
+
+  /** Depois da correção: o detalhe mostra a ficha nova e o histórico já traz a linha "Data corrigida". */
+  async function aoCorrigirData(atualizada: Ficha) {
+    if (detalheAtual.current?.id !== atualizada.id) return;
+    abrirDetalhe(atualizada);
+    try {
+      const registros = await fichasServico.historico(atualizada.id);
+      if (detalheAtual.current?.id === atualizada.id) setHistorico(registros);
+    } catch { /* o botão "Ver histórico" continua disponível */ }
   }
 
   /** Quebra do saldo usada no detalhe. */
@@ -326,8 +403,9 @@ export default function ListaFichas() {
     taxaDescontada: calcTaxaDescontada(detalhe.valorCartao, detalhe.taxaMaquininha),
     liquidoCartao: calcLiquidoCartao(detalhe.valorCartao, detalhe.taxaMaquininha),
     totalDiarias: calcTotalDiarias(detalhe.manobristas),
-    totalDespesas: calcTotalDespesas(detalhe.despesasAdicionais),
+    totalDespesas: calcTotalDespesas(detalhe.despesasAdicionais ?? []),
   };
+  const ocultoNoDetalhe = !!detalhe && valoresOcultos(detalhe);
   const motivoObrigatorio = acao === 'DEVOLVER' || acao === 'REABRIR';
   const refEtapa = (el: HTMLElement | null) => { focoEtapa.current = el; };
   const indiceDetalhe = detalhe ? navegaveis.findIndex((f) => f.id === detalhe.id) : -1;
@@ -349,6 +427,9 @@ export default function ListaFichas() {
       ) : (
         <>
           {podeEditar && <button type="button" className="pf-btn pf-btn--quiet" onClick={() => prepararAcao('DIVERGENCIA')}>Sinalizar divergência</button>}
+          {ehProprietario && situacaoDe(detalhe) !== 'CANCELADA' && (
+            <button type="button" className="pf-btn pf-btn--ghost" data-acao="corrigir-data" onClick={() => setCorrigindo(detalhe)}>Corrigir data</button>
+          )}
           {emEdicao(detalhe) ? (
             <>
               {podeEditar && (
@@ -385,7 +466,7 @@ export default function ListaFichas() {
         <span className="grupo-cab__titulo">{grupo.titulo}</span>
         <span className="grupo-cab__contador">{grupo.fichas.length}</span>
         <span className="grupo-cab__resumo">
-          {numero(grupo.resumo.carros)} carros · <span className={classeSaldo(grupo.resumo.liquido)}>{moeda(grupo.resumo.liquido)}</span>
+          {numero(grupo.resumo.carros)} carros{!semDinheiro && <> · <span className={classeSaldo(grupo.resumo.liquido)}>{moeda(grupo.resumo.liquido)}</span></>}
         </span>
       </button>
     );
@@ -413,11 +494,35 @@ export default function ListaFichas() {
           )}
         </CabecalhoPagina>
 
-        <DicaContextual id="fichas" />
+        {/* Atalhos de teclado: só em telas com mouse/teclado (no celular não há "/" nem J/K). */}
+        <div className="so-teclado"><DicaContextual id="fichas" /></div>
 
-        {recado && (
-          <PerdidinhoDiz humor="feliz" tamanho={48} reduzirMovimento={reduzido()}
-            texto={recado} aoFechar={falaEventos.limparFichaLancada} />
+        {semUnidade && (
+          <p className="sem-unidade-lista" role="status">
+            <Icone nome="unidades" tamanho={17} />
+            Você ainda não tem unidade liberada. Peça ao dono para liberar em Usuários.
+          </p>
+        )}
+
+        {/* Recado do lançamento: flutua sobre a tela (não empurra busca nem filtros) e some sozinho. */}
+        <AnimatePresence>
+          {recado && (
+            <motion.div key="recado" className="recado-lancada nao-imprimir"
+              initial={reduzido() ? { opacity: 0 } : { opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
+              exit={reduzido() ? { opacity: 0 } : { opacity: 0, y: 8, transition: TRANSICAO.saida }} transition={TRANSICAO.rapida}
+              onPointerEnter={() => setRecadoPausado(true)} onPointerLeave={() => setRecadoPausado(false)}
+              onFocus={() => setRecadoPausado(true)} onBlur={() => setRecadoPausado(false)}>
+              <PerdidinhoDiz humor="feliz" tamanho={48} reduzirMovimento={reduzido()}
+                texto={recado} aoFechar={fecharRecado} />
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {recadoDias && (
+          <p className="recado-dias" role="note">
+            <Icone nome="info" tamanho={15} />
+            {recadoDias}
+          </p>
         )}
 
         <div data-tour="filtros-fichas">
@@ -447,12 +552,16 @@ export default function ListaFichas() {
         <section className="pf-grid-kpi">
           <CartaoKpi rotulo="Fichas" icone="fichas" valor={numero(resumo.fichas)} numero={resumo.fichas} formato={numero} />
           <CartaoKpi rotulo="Carros" icone="carros" valor={numero(resumo.carros)} numero={resumo.carros} formato={numero} />
-          <CartaoKpi rotulo="Total bruto" icone="dinheiro" valor={moeda(resumo.bruto)} numero={resumo.bruto} formato={moeda} />
-          <CartaoKpi rotulo="Líquido" icone="tendencia" valor={moeda(resumo.liquido)} numero={resumo.liquido} formato={moeda} tom={resumo.liquido >= 0 ? 'success' : 'danger'} />
+          {!semDinheiro && (
+            <>
+              <CartaoKpi rotulo="Total bruto" icone="dinheiro" valor={moeda(resumo.bruto)} numero={resumo.bruto} formato={moeda} />
+              <CartaoKpi rotulo="Líquido" icone="tendencia" valor={moeda(resumo.liquido)} numero={resumo.liquido} formato={moeda} tom={resumo.liquido >= 0 ? 'success' : 'danger'} />
+            </>
+          )}
         </section>
 
         {/* Listagem */}
-        <div ref={lista} className="lista" data-tour="lista-fichas">
+        <div ref={lista} className="lista" data-tour="lista-fichas" data-foco-retorno>
           {fichas.length === 0 ? (
             todas.length === 0 ? (
               <div className="pf-card fichas-vazio" role="status">
@@ -480,7 +589,7 @@ export default function ListaFichas() {
                       onClick={() => abrirDetalhe(ficha)}>
                       <span className="card-ficha__topo">
                         <span className="card-ficha__data">{dataBr(ficha.data)} <small>{diaCurto(ficha.data)}</small></span>
-                        <span className={`card-ficha__valor ${classeSaldo(ficha.totalLiquido)}`}>{moeda(ficha.totalLiquido)}</span>
+                        {!semDinheiro && <span className={`card-ficha__valor ${classeSaldo(ficha.totalLiquido)}`}>{dinheiroDe(ficha, ficha.totalLiquido)}</span>}
                       </span>
                       <span className="card-ficha__meta">
                         {nomeUnidade(unidades, ficha.unidadeId)} · <Turno ficha={ficha} />
@@ -502,7 +611,8 @@ export default function ListaFichas() {
                   <thead>
                     <tr>
                       <th>Data</th><th>Unidade</th><th className="col-secundaria">Turno</th><th>Tickets</th>
-                      <th className="num">Carros</th><th className="num col-secundaria">Bruto</th><th className="num">Líquido</th>
+                      <th className="num">Carros</th>
+                      {!semDinheiro && <><th className="num col-secundaria">Bruto</th><th className="num">Líquido</th></>}
                       {agrupar !== 'situacao' && <th>Situação</th>}
                       <th className="actions"><span className="pf-sr-only">Ações</span></th>
                     </tr>
@@ -510,7 +620,7 @@ export default function ListaFichas() {
                   {gruposDaPagina.map((grupo) => (
                     <tbody key={grupo.chave}>
                       {agrupar !== 'nenhum' && (
-                        <tr className="linha-grupo"><th colSpan={agrupar !== 'situacao' ? 9 : 8} scope="colgroup">{cabecalhoGrupo(grupo)}</th></tr>
+                        <tr className="linha-grupo"><th colSpan={(semDinheiro ? 6 : 8) + (agrupar !== 'situacao' ? 1 : 0)} scope="colgroup">{cabecalhoGrupo(grupo)}</th></tr>
                       )}
                       {!recolhidos.has(grupo.chave) && grupo.fichasPagina.map((ficha) => {
                         indiceNavegavel += 1;
@@ -527,8 +637,12 @@ export default function ListaFichas() {
                             <td className="col-secundaria"><Turno ficha={ficha} /></td>
                             <td><Tickets ficha={ficha} /></td>
                             <td className="num">{numero(ficha.totalCarros)}</td>
-                            <td className="num col-secundaria">{moeda(ficha.totalBruto)}</td>
-                            <td className={`num ${classeSaldo(ficha.totalLiquido)}`}>{moeda(ficha.totalLiquido)}</td>
+                            {!semDinheiro && (
+                              <>
+                                <td className="num col-secundaria">{dinheiroDe(ficha, ficha.totalBruto)}</td>
+                                <td className={`num ${valoresOcultos(ficha) ? '' : classeSaldo(ficha.totalLiquido)}`}>{dinheiroDe(ficha, ficha.totalLiquido)}</td>
+                              </>
+                            )}
                             {agrupar !== 'situacao' && <td><Situacao tipo={ficha.situacao} estilo="texto" /></td>}
                             <td className="actions">
                               <span className="acoes-linha">
@@ -536,7 +650,7 @@ export default function ListaFichas() {
                                 {podeEditar && emEdicao(ficha) && (
                                   <>
                                     <Link className="acao" to={`/app/fichas/${ficha.id}/editar`}>Editar</Link>
-                                    <button type="button" className="acao acao--danger" onClick={() => setParaExcluir(ficha)}>Excluir</button>
+                                    <button type="button" className="acao acao--danger" onClick={() => setParaExcluir(ficha)}>Cancelar ficha</button>
                                   </>
                                 )}
                               </span>
@@ -548,7 +662,7 @@ export default function ListaFichas() {
                   ))}
                 </table>
               </div>
-              <p className="atalhos" aria-hidden="true">
+              <p className="atalhos so-teclado" aria-hidden="true">
                 <kbd>J</kbd><kbd>K</kbd> navegar · <kbd>Enter</kbd> abrir · <kbd>/</kbd> buscar{podeLancar && <> · <kbd>N</kbd> nova ficha</>}
               </p>
             </div>
@@ -561,7 +675,7 @@ export default function ListaFichas() {
       {detalhe && calculos && (
         <Modal variante="lateral" titulo={`Ficha de ${dataBr(detalhe.data)}`}
           subtitulo={<>{nomeUnidade(unidades, detalhe.unidadeId)} · Turno {detalhe.turno === 'dia' ? 'dia' : 'noite'}</>}
-          aoFechar={() => abrirDetalhe(null)} rodape={acoesDetalhe}
+          aoFechar={() => abrirDetalhe(null)} rodape={acoesDetalhe} sujo={!alterando && !!justificativa.trim()}
           cabecalho={!isMobile && indiceDetalhe >= 0 && (
             <>
               <Dica texto="Ficha anterior" atalho="K" lado="bottom">
@@ -612,15 +726,27 @@ export default function ListaFichas() {
               </div>
             </div>
 
+            {foraDoPadrao && (
+              <PerdidinhoDiz humor="curioso" tamanho={40} anunciar={false} reduzirMovimento={reduzido()} texto={textoForaDoPadrao(foraDoPadrao)} />
+            )}
+
             <dl className="det">
               <div className="det__linha"><dt>Situação</dt><dd>{ROTULO_SITUACAO_FILTRO[situacaoDe(detalhe)]}</dd></div>
               {detalhe.fechadoEm && <div className="det__linha"><dt>Fechada em</dt><dd>{dataHora(detalhe.fechadoEm, 'dd/MM/yyyy HH:mm', '-0300')}</dd></div>}
 
-              {detalhe.valorInicialCaixa != null && <div className="det__linha"><dt>Caixa inicial</dt><dd>{moeda(detalhe.valorInicialCaixa)}</dd></div>}
-              {detalhe.valorFinalCaixa != null && <div className="det__linha"><dt>Caixa final</dt><dd>{moeda(detalhe.valorFinalCaixa)}</dd></div>}
+              {!ocultoNoDetalhe && detalhe.valorInicialCaixa != null && <div className="det__linha"><dt>Caixa inicial</dt><dd>{moeda(detalhe.valorInicialCaixa)}</dd></div>}
+              {!ocultoNoDetalhe && detalhe.valorFinalCaixa != null && <div className="det__linha"><dt>Caixa final</dt><dd>{moeda(detalhe.valorFinalCaixa)}</dd></div>}
             </dl>
 
             <p className="det__titulo">Caixa</p>
+            {ocultoNoDetalhe ? (
+              <>
+                <dl className="det det--caixa">
+                  <div className="det__linha"><dt>Custo da equipe ({detalhe.manobristas.length})</dt><dd>{moeda(calculos.totalDiarias)}</dd></div>
+                </dl>
+                <p className="det__nota">Os valores em dinheiro desta ficha não aparecem para o seu perfil.</p>
+              </>
+            ) : (
             <dl className="det det--caixa">
               <div className="det__linha"><dt><Icone nome="dinheiro" tamanho={15} />Dinheiro</dt><dd>{moeda(detalhe.valorDinheiro)}</dd></div>
               <div className="det__linha"><dt><Icone nome="cartao" tamanho={15} />Cartão</dt><dd>{moeda(detalhe.valorCartao)}</dd></div>
@@ -634,6 +760,7 @@ export default function ListaFichas() {
                 <dd className={classeSaldo(detalhe.totalLiquido)}>{moeda(detalhe.totalLiquido)}</dd>
               </div>
             </dl>
+            )}
 
             {detalhe.manobristas.length > 0 && (
               <>
@@ -649,11 +776,11 @@ export default function ListaFichas() {
               </>
             )}
 
-            {detalhe.despesasAdicionais.length > 0 && (
+            {(detalhe.despesasAdicionais?.length ?? 0) > 0 && (
               <>
                 <p className="det__titulo">Despesas adicionais</p>
                 <ul className="det__lista">
-                  {detalhe.despesasAdicionais.map((d, i) => <li key={`${d.descricao}-${i}`}><span>{d.descricao}</span><span>{moeda(d.valor)}</span></li>)}
+                  {(detalhe.despesasAdicionais ?? []).map((d, i) => <li key={`${d.descricao}-${i}`}><span>{d.descricao}</span><span>{ocultoNoDetalhe ? '—' : moeda(d.valor)}</span></li>)}
                 </ul>
               </>
             )}
@@ -703,7 +830,7 @@ export default function ListaFichas() {
                   </>
                 ) : acao === 'FECHAR' ? (
                   <>
-                    {detalhe.totalLiquido < 0 && (
+                    {!ocultoNoDetalhe && detalhe.totalLiquido < 0 && (
                       <p className="det__saldo-alerta"><Icone nome="alerta" tamanho={16} />A ficha tem saldo negativo de {moeda(detalhe.totalLiquido)}. Confira os recebimentos e os custos antes de fechar.</p>
                     )}
                     <FichaPapel ficha={detalhe} unidade={nomeUnidade(unidades, detalhe.unidadeId)} fechada={rasgando} />
@@ -718,9 +845,24 @@ export default function ListaFichas() {
         </Modal>
       )}
 
+      {corrigindo && ehProprietario && (
+        <CorrigirDataDialogo ficha={corrigindo} aoFechar={() => setCorrigindo(null)} aoCorrigir={aoCorrigirData} />
+      )}
+
+      {exclusaoBarrada && (
+        <pf-confirm><Modal titulo="Não foi possível cancelar" aoFechar={() => setExclusaoBarrada(null)}>
+          <p className="msg">{exclusaoBarrada.mensagem}</p>
+          <div className="acoes">
+            <button type="button" className="pf-btn pf-btn--ghost" onClick={() => setExclusaoBarrada(null)}>Fechar</button>
+            <button type="button" className="pf-btn pf-btn--primary"
+              onClick={() => { setCorrigindo(exclusaoBarrada.ficha); setExclusaoBarrada(null); }}>Corrigir data</button>
+          </div>
+        </Modal></pf-confirm>
+      )}
+
       {/* Cancelamento */}
       {paraExcluir && (
-        <Confirmar titulo="Cancelar ficha" rotuloConfirmar="Cancelar ficha"
+        <Confirmar titulo="Cancelar esta ficha?" rotuloConfirmar="Sim, cancelar ficha" rotuloCancelar="Voltar"
           mensagem={`A ficha de ${dataBr(paraExcluir.data)} (${nomeUnidade(unidades, paraExcluir.unidadeId)}) ficará no histórico com a situação Cancelada.`}
           aoConfirmar={confirmarExclusao} aoCancelar={() => setParaExcluir(null)} />
       )}

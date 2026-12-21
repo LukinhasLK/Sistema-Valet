@@ -36,6 +36,12 @@ parkflash:
     # Troque em produção: JWT_SEGREDO com pelo menos 32 caracteres.
     segredo: ${JWT_SEGREDO:parkflash-segredo-de-desenvolvimento-troque-em-producao}
     expiracao: ${JWT_EXPIRACAO:8h}
+  # Endereço público do sistema, usado no link "Abrir no Park Flash" dos eventos do Google Calendar.
+  url-publica: ${PARKFLASH_URL_PUBLICA:https://hitmanpark.com}
+  # Google Calendar em tempo real (mão única, service account). Sem chave ou desligado: só não sincroniza.
+  google-calendar:
+    ativo: ${GOOGLE_CALENDAR_ATIVO:false}
+    credenciais: ${GOOGLE_CALENDAR_CREDENCIAIS:}
   cors-origens: ${CORS_ORIGENS:http://localhost:4200}
   # Usado só se o banco começar sem usuários (ex.: FLYWAY_LOCATIONS sem db/demo).
   admin-inicial:

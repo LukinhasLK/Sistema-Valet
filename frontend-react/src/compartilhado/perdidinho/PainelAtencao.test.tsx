@@ -60,7 +60,7 @@ describe('PainelAtencao: Avisos', () => {
     expect(links[1].getAttribute('href')).toBe('/app/pagamentos-manobristas?detalhe=9&aba=historico');
     expect(within(secao).getByRole('link', { name: 'Ver todas' }).getAttribute('href')).toBe('/app/notificacoes');
     const ordem = [...document.querySelectorAll('section')].map((x) => x.querySelector('h3')?.textContent);
-    expect(ordem).toEqual(['Avisos', 'Hoje o Perdidinho disse']);
+    expect(ordem).toEqual(['Avisos', 'Hoje o Perdidinho disse', 'Como faço…?']);
   });
   it('"Marcar como lidas" chama o serviço; só aparece com não lidas', () => {
     const a = avisosDe([notificacao({})]);
@@ -75,5 +75,20 @@ describe('PainelAtencao: Avisos', () => {
   it('vazio: "Nenhum aviso novo."', () => {
     montar([], [], avisosDe([]));
     expect(screen.getByText(TEXTO_SEM_AVISOS)).toBeTruthy();
+  });
+});
+
+describe('PainelAtencao: limpeza', () => {
+  it('ao desmontar, remove todos os ouvintes que ligou no documento (inclusive o do Tab)', () => {
+    const add = vi.spyOn(document, 'addEventListener');
+    const remove = vi.spyOn(document, 'removeEventListener');
+    const { unmount } = montar([]);
+    const ligados = add.mock.calls.filter(([tipo]) => tipo === 'keydown' || tipo === 'pointerdown').map(([tipo, fn]) => [tipo, fn]);
+    expect(ligados.length).toBeGreaterThanOrEqual(3);
+    unmount();
+    const desligados = remove.mock.calls.map(([tipo, fn]) => [tipo, fn]);
+    ligados.forEach((par) => expect(desligados).toContainEqual(par));
+    add.mockRestore();
+    remove.mockRestore();
   });
 });

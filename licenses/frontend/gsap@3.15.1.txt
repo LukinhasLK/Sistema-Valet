@@ -1,0 +1,12 @@
+O pacote gsap@3.15.1 não traz arquivo de licença; o aviso abaixo é o cabeçalho original de dist/gsap.min.js, copiado sem alteração.
+Licença: Standard "No Charge" GSAP License (Webflow), texto oficial em https://gsap.com/standard-license
+(vigente desde 30/04/2025, última modificação 30/05/2025, consultada em 04/12/2026).
+
+/*!
+ * GSAP 3.15.1
+ * https://gsap.com
+ * 
+ * @license Copyright 2026, GreenSock. All rights reserved.
+ * Subject to the terms at https://gsap.com/standard-license.
+ * @author: Jack Doyle, jack@greensock.com
+ */

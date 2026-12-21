@@ -1,19 +1,38 @@
+@keyframes pf-sidebar-surgir {
+  0%, 40% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
 pf-sidebar {
   display: contents;
 
-  .sidebar {
-    width: var(--pf-sidebar-w);
-    flex-shrink: 0;
-    height: 100vh;
-    height: 100dvh;
-    position: sticky;
+  /* Ao alternar o menu, o logo (favicon ↔ logotipo) e o texto da busca surgem no ritmo da largura em vez de aparecerem cortados.
+     A duração vem do Animate UI, que a zera com movimento reduzido. */
+  &[data-alternou] .sidebar__logo > *,
+  &[data-alternou]:not([data-recolhido]) :is(.sidebar__busca-texto, .sidebar__busca-atalho) {
+    animation: pf-sidebar-surgir var(--animate-ui-sidebar-duration, 280ms) ease-out both;
+  }
+
+  /* Provider do Animate UI sem caixa própria; Gap reserva a largura no fluxo e Container (fixo) carrega a sidebar. */
+  .sidebar-provider { display: contents; }
+  .sidebar-vao { flex: none; }
+  .sidebar-fixa {
+    position: fixed;
     top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 20;
+  }
+
+  .sidebar {
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
     background: var(--pf-surface);
     border-right: 1px solid var(--pf-border);
     display: flex;
     flex-direction: column;
-    transition: width var(--pf-dur-base) var(--pf-ease-out);
-    z-index: 20;
+    overflow: hidden;
   }
 
   .sidebar__brand {
@@ -88,6 +107,8 @@ pf-sidebar {
       radial-gradient(farthest-side at 50% 100%, rgba(16, 40, 63, .16), rgba(16, 40, 63, 0)) center bottom / 100% 9px no-repeat scroll;
   }
 
+  .sidebar__grupos { display: flex; flex-direction: column; gap: 14px; }
+
   .grupo { display: flex; flex-direction: column; gap: 1px; }
 
   .grupo__titulo {
@@ -100,8 +121,12 @@ pf-sidebar {
     white-space: nowrap;
   }
 
+  /* Linha do item: leva o fundo do ativo (irmão do link) e o realce de hover do Animate UI. */
+  .nav-linha { position: relative; isolation: isolate; border-radius: 8px; }
+
   .nav-item {
     position: relative;
+    overflow: hidden;
     display: flex;
     align-items: center;
     gap: 11px;
@@ -116,9 +141,15 @@ pf-sidebar {
     transition: color var(--pf-dur-fast) ease, background-color var(--pf-dur-fast) ease;
     isolation: isolate;
 
-    pf-icon { color: #7a8693; transition: color var(--pf-dur-fast) ease; }
+    pf-icon { color: #7a8693; transition: color var(--pf-dur-fast) ease, transform var(--pf-dur-fast) var(--pf-ease-out); }
     &:hover { background: var(--pf-surface-hover); color: var(--pf-text); pf-icon { color: var(--pf-text); } }
     &:focus-visible { outline: 2px solid var(--pf-blue); outline-offset: -2px; }
+  }
+
+  /* Microanimação dos ícones (só com movimento liberado). */
+  @media (prefers-reduced-motion: no-preference) {
+    .nav-item:hover pf-icon { transform: scale(1.08); }
+    .nav-item:active pf-icon { transform: scale(.92); }
   }
 
   .nav-item__fundo {
@@ -137,7 +168,7 @@ pf-sidebar {
     &:hover { background: transparent; color: var(--pf-blue-press); pf-icon { color: var(--pf-blue); } }
   }
 
-  .nav-item__rotulo { overflow: hidden; text-overflow: ellipsis; }
+  .nav-item__rotulo { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 
   .sidebar__user {
@@ -190,21 +221,25 @@ pf-sidebar {
   @media (max-height: 800px) {
     .sidebar__brand { height: 48px; }
     .sidebar__nav { gap: 6px; padding-top: 2px; padding-bottom: 8px; }
+    .sidebar__grupos { gap: 6px; }
     .grupo__titulo { padding-top: 3px; padding-bottom: 1px; }
     .nav-item { height: 30px; }
   }
 
   /* Recolhido: só ícones, com dicas ao passar o mouse --------------------- */
   &[data-recolhido] {
-    .sidebar { width: var(--pf-sidebar-w-recolhida); }
+    /* A largura vem do Container (animada); o .sidebar ocupa 100% dele, para encolher junto com o conteúdo. */
     .sidebar__brand { flex-direction: column; justify-content: center; height: auto; padding: 14px 0 6px; gap: 8px; }
     .sidebar__busca { justify-content: center; width: 44px; margin: 4px auto 6px; padding: 0; }
     .sidebar__busca-texto, .sidebar__busca-atalho { display: none; }
     .sidebar__nav { padding-inline: 12px; gap: 10px; }
-    .grupo__titulo { height: 1px; padding: 0; margin: 4px 6px; overflow: hidden; background: var(--pf-border); color: transparent; }
-    .grupo:first-child .grupo__titulo { display: none; }
-    .nav-item { justify-content: center; padding: 0; height: 38px; }
-    .nav-item__rotulo { display: none; }
+    .sidebar__grupos { gap: 10px; }
+    /* O título do grupo some (o Animate UI anima a saída) e vira um filete entre grupos. */
+    .grupo__titulo { display: none; }
+    .grupo:not(:first-child)::before { content: ''; height: 1px; margin: 4px 6px; background: var(--pf-border); }
+    /* O rótulo continua no fluxo, recortado pela largura do item, e some por opacidade (o Animate UI faz o fade). */
+    .nav-item { padding: 0 0 0 13px; height: 38px; }
+    .nav-item__rotulo { flex: none; opacity: 0; pointer-events: none; }
     .sidebar__user { flex-direction: column; margin: 0 8px; padding-inline: 0; }
     .sidebar__user-link { flex: none; }
     .sidebar__user-info { display: none; }

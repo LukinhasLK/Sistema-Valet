@@ -49,6 +49,12 @@ public class UsuarioController {
         return servico.atualizar(id, pedido, logado.id());
     }
 
+    /** Mesma permissão de desativar (rota sob /api/usuarios/**, só Proprietário). */
+    @PostMapping("/{id}/reativacao")
+    public UsuarioResponse reativar(@PathVariable Long id, @AuthenticationPrincipal UsuarioLogado logado) {
+        return servico.reativar(id, logado.id());
+    }
+
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void excluir(@PathVariable Long id, @AuthenticationPrincipal UsuarioLogado logado) {

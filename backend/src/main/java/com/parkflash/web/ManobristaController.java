@@ -43,4 +43,10 @@ public class ManobristaController {
     public void desativar(@PathVariable Long id) {
         servico.desativar(id);
     }
+
+    @DeleteMapping("/{id}/definitivo")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void excluir(@PathVariable Long id) {
+        servico.excluir(id);
+    }
 }

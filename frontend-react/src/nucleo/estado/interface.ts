@@ -8,11 +8,14 @@ interface EstadoInterface {
   /** Preferência do usuário; `null` = automático (recolhido em telas médias, como tablets). */
   menuRecolhido: boolean | null;
   paletaAberta: boolean;
+  /** Pedido para abrir a gaveta/folha do Perdidinho já na busca "Como faço…?" (vem da paleta de comandos). `n` muda a cada pedido. */
+  pedidoAjuda: { consulta: string; n: number } | null;
 }
 
 export const useInterface = create<EstadoInterface>(() => ({
   menuRecolhido: carregar<boolean | null>(CHAVE_MENU, null),
   paletaAberta: false,
+  pedidoAjuda: null,
 }));
 
 export const interfaceServico = {
@@ -23,6 +26,7 @@ export const interfaceServico = {
   },
   abrirPaleta: () => useInterface.setState({ paletaAberta: true }),
   fecharPaleta: () => useInterface.setState({ paletaAberta: false }),
+  pedirAjuda: (consulta: string) => useInterface.setState((s) => ({ pedidoAjuda: { consulta, n: (s.pedidoAjuda?.n ?? 0) + 1 } })),
   alternarPaleta: () => useInterface.setState((s) => ({ paletaAberta: !s.paletaAberta })),
 };
 

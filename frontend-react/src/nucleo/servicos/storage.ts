@@ -3,6 +3,8 @@
 /** v3: os dados passaram a ficar no back end; chaves de versões anteriores são removidas. */
 const VERSAO = 'v3';
 const chaveVersionada = (chave: string) => chave.replace(/^parkflash\./, `parkflash.${VERSAO}.`);
+/** Nome com que a chave fica gravada no localStorage (para quem escuta o evento `storage`). */
+export const chaveSalva = chaveVersionada;
 
 /** Remove chaves de versões anteriores (fichas, usuários e senhas do antigo modo demonstração). */
 export function limparVersoesAntigas(): void {

@@ -14,14 +14,14 @@ describe('FichaPapel: Perdidinho do fechamento', () => {
     expect(container.querySelector('.papel__mascote')).toBeNull();
   });
 
-  it('mostra o Perdidinho comemorando, decorativo, fora dos valores, quando a ficha fecha', async () => {
+  it('mostra o Perdidinho orgulhoso (não comemorando), decorativo, fora dos valores, quando a ficha fecha', async () => {
     const { container, rerender } = render(<FichaPapel ficha={ficha} unidade="Centro" fechada={false} />);
     rerender(<FichaPapel ficha={ficha} unidade="Centro" fechada />);
     const slot = container.querySelector('.papel__mascote')!;
     expect(slot.getAttribute('aria-hidden')).toBe('true');
     expect(container.querySelector('.papel__topo')!.contains(slot)).toBe(true);
     expect(container.querySelector('.papel__linhas')!.contains(slot)).toBe(false);
-    await waitFor(() => expect(slot.querySelector('pf-perdidinho')?.getAttribute('data-humor')).toBe('comemorando'));
+    await waitFor(() => expect(slot.querySelector('pf-perdidinho')?.getAttribute('data-humor')).toBe('orgulhoso'));
   });
 
   it('com mascote={false}, a ficha fecha sem Perdidinho', () => {

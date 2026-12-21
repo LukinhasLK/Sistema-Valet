@@ -1,9 +1,9 @@
 import { create } from 'zustand';
-import { NivelAcesso, Usuario } from '../modelos';
-import { api, configurarApi, ErroHttp } from '../servicos/api';
-import { podeAcessar } from '../servicos/permissoes';
+import { Usuario } from '../modelos';
+import { api, aoSerNegado, configurarApi, ErroHttp } from '../servicos/api';
+import { permissoesDe, podeAcessar, registrarLeitorDePermissoes } from '../servicos/permissoes';
 import { desligarPushDaSessao, liberarAparelhoDeOutroUsuario } from '../servicos/push-dispositivo';
-import { carregar, remover, salvar } from '../servicos/storage';
+import { carregar, chaveSalva, remover, salvar } from '../servicos/storage';
 import { onboardingServico } from '../onboarding/estado';
 import { memoriaServico } from '../servicos/falas-estado';
 import { descartarRascunhosDoUsuario } from '../servicos/rascunho-ficha';
@@ -15,6 +15,8 @@ import { unidadesServico } from './unidades';
 import { usuariosServico } from './usuarios';
 
 const CHAVE_TOKEN = 'parkflash.token';
+/** Nome real da chave no localStorage (o storage acrescenta a versão). */
+const CHAVE_TOKEN_SALVA = chaveSalva(CHAVE_TOKEN);
 
 interface RespostaLogin {
   token: string;
@@ -38,21 +40,30 @@ const passageira = (erro: unknown) => erro instanceof ErroHttp && (erro.status =
 
 export const useUsuario = () => useAuth((s) => s.usuario);
 export const useNivel = () => useAuth((s) => s.usuario?.nivel ?? null);
+/** Permissões efetivas da sessão (o objeto só muda quando a sessão muda). */
+export const usePermissoes = () => useAuth((s) => permissoesDe(s.usuario));
 export const inicialDe = (usuario: Usuario | null) => usuario?.nome.charAt(0).toUpperCase() ?? '?';
 
 /** Carrega só o que o nível pode ver — o servidor recusaria o resto com 403. */
-async function carregarDados(nivel: NivelAcesso): Promise<void> {
+async function carregarDados({ nivel, permissoes }: Pick<Usuario, 'nivel' | 'permissoes'>): Promise<void> {
   // O sócio não vê a operação: a tela dele busca o que precisa sozinha.
-  if (!podeAcessar(nivel, 'fichas')) return;
+  // As permissões do perfil entram aqui: um 403 em algo que o perfil não vê derrubaria o login.
+  if (!podeAcessar(nivel, 'fichas', permissoes)) return;
   await Promise.all([
     unidadesServico.carregar(),
     manobristasServico.carregar(),
-    podeAcessar(nivel, 'socios') ? sociosServico.carregar() : Promise.resolve(),
+    podeAcessar(nivel, 'socios', permissoes) ? sociosServico.carregar() : Promise.resolve(),
     fichasServico.carregar(),
-    podeAcessar(nivel, 'despesas') ? despesasServico.carregar() : Promise.resolve(),
-    podeAcessar(nivel, 'usuarios') ? usuariosServico.carregar() : Promise.resolve(),
+    podeAcessar(nivel, 'despesas', permissoes) ? despesasServico.carregar() : Promise.resolve(),
+    podeAcessar(nivel, 'usuarios', permissoes) ? usuariosServico.carregar() : Promise.resolve(),
   ]);
 }
+
+/** Ao voltar para a aba, as permissões são relidas no máximo a cada minuto; após um 403, no máximo a cada 5 s. */
+export const INTERVALO_PERMISSOES_MS = 60_000;
+const INTERVALO_APOS_403_MS = 5_000;
+let ultimaAtualizacao = 0;
+let atualizandoPermissoes = false;
 
 export const authServico = {
   /** Retorna false para credenciais erradas; outros erros (servidor fora do ar) são lançados. */
@@ -63,10 +74,12 @@ export const authServico = {
       salvar(CHAVE_TOKEN, resposta.token);
       liberarAparelhoDeOutroUsuario(resposta.usuario.id);
       useAuth.setState({ token: resposta.token, usuario: resposta.usuario });
-      await carregarDados(resposta.usuario.nivel);
+      await carregarDados(resposta.usuario);
       return true;
     } catch (erro) {
-      authServico.logout();
+      // Não é um "sair": se a senha foi aceita mas a carga dos dados falhou (sinal ruim), os rascunhos
+      // de ficha ficam. É justamente o caso que o rascunho protege.
+      encerrarSessao(false);
       if (erro instanceof ErroHttp && erro.status === 401) return false;
       throw erro;
     }
@@ -97,7 +110,29 @@ export const authServico = {
       return;
     }
     useAuth.setState({ usuario });
-    await carregarDados(usuario.nivel).catch(() => undefined); // as telas recarregam quando a conexão voltar
+    await carregarDados(usuario).catch(() => undefined); // as telas recarregam quando a conexão voltar
+  },
+
+  /**
+   * Relê /auth/me para as permissões acompanharem o que o Proprietário mudou, sem recarregar a página.
+   * `intervaloMinimo`: não repete a consulta antes disso (ms). Falhas são ignoradas (a sessão não cai por isso).
+   */
+  async atualizarPermissoes(intervaloMinimo = INTERVALO_PERMISSOES_MS): Promise<void> {
+    const { usuario, token } = useAuth.getState();
+    if (!usuario || !token || atualizandoPermissoes || Date.now() - ultimaAtualizacao < intervaloMinimo) return;
+    atualizandoPermissoes = true;
+    ultimaAtualizacao = Date.now();
+    try {
+      const novo = await api.get<Usuario>('/auth/me');
+      const atual = useAuth.getState();
+      // Resposta de outra sessão (troca de usuário no meio) é descartada; sem mudança, não re-renderiza.
+      if (atual.token !== token || atual.usuario?.id !== novo.id) return;
+      if (JSON.stringify(atual.usuario) !== JSON.stringify({ ...atual.usuario, ...novo })) useAuth.setState({ usuario: { ...atual.usuario, ...novo } });
+    } catch {
+      /* sem rede ou erro passageiro: tenta de novo no próximo foco */
+    } finally {
+      atualizandoPermissoes = false;
+    }
   },
 
   trocarSenha: (senhaAtual: string, novaSenha: string) => api.put<void>('/auth/senha', { senhaAtual, novaSenha }),
@@ -133,10 +168,50 @@ function encerrarSessao(revogarPush: boolean): void {
     memoriaServico.esquecer(usuario.id); // "já falei" do Perdidinho
   }
   remover(CHAVE_TOKEN);
+  limparSessaoEmMemoria();
+}
+
+/** Zera o que esta aba tem em memória, sem tocar no token salvo (que pode já ser de outra sessão). */
+function limparSessaoEmMemoria(): void {
   useAuth.setState({ token: null, usuario: null, semConexao: false });
   [unidadesServico, manobristasServico, sociosServico, fichasServico, despesasServico, usuariosServico].forEach((s) => s.limpar());
   onboardingServico.encerrarSessao();
 }
+
+/**
+ * O token salvo mudou em OUTRA aba deste navegador (o evento `storage` não dispara na aba que mudou).
+ * - Saiu lá: esta aba sai também, em vez de continuar mostrando e alterando dados de quem já saiu.
+ * - Entrou lá (outro usuário ou novo login): esta aba recarrega e abre com a sessão nova, sem misturar
+ *   dados de um usuário com o token de outro.
+ * `valorSalvo` é o texto como está no localStorage (JSON) ou null quando a chave foi apagada.
+ */
+export function aoMudarSessaoEmOutraAba(valorSalvo: string | null, recarregar: () => void = () => window.location.reload()): void {
+  let novo: string | null;
+  try {
+    novo = valorSalvo ? (JSON.parse(valorSalvo) as string | null) : null;
+  } catch {
+    novo = null; // valor ilegível: trata como "saiu"
+  }
+  if (novo === useAuth.getState().token) return;
+  limparSessaoEmMemoria();
+  if (novo) recarregar();
+}
+
+if (typeof window !== 'undefined') {
+  const aoVoltar = () => { if (!document.hidden) void authServico.atualizarPermissoes(); };
+  window.addEventListener('focus', aoVoltar);
+  document.addEventListener('visibilitychange', aoVoltar);
+  // `key === null`: o armazenamento inteiro foi limpo em outra aba.
+  window.addEventListener('storage', (evento) => {
+    if (evento.storageArea !== localStorage) return;
+    if (evento.key === null) aoMudarSessaoEmOutraAba(null);
+    else if (evento.key === CHAVE_TOKEN_SALVA) aoMudarSessaoEmOutraAba(evento.newValue);
+  });
+}
+// Um 403 sugere que a permissão mudou: relê agora (o /auth/me em si nunca dispara isso, para não entrar em laço).
+aoSerNegado((caminho) => { if (!caminho.endsWith('/auth/me')) void authServico.atualizarPermissoes(INTERVALO_APOS_403_MS); });
+
+registrarLeitorDePermissoes(() => useAuth.getState().usuario?.permissoes);
 
 // Toda chamada à API leva o token; um 401 com sessão aberta encerra a sessão (a rota protegida manda ao login).
 configurarApi({

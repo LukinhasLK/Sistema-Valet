@@ -18,6 +18,8 @@ public class CaixaNotificacoes {
                 SELECT 1 FROM notificacao_evento_unidade nu WHERE nu.evento_id = e.id
                 AND NOT EXISTS (SELECT 1 FROM usuario_unidade uu
                       WHERE uu.usuario_id = u.id AND uu.unidade_id = nu.unidade_id)))
+            AND (u.nivel = 'PROPRIETARIO' OR e.categoria NOT IN ('PAGAMENTO_PENDENTE', 'PAGAMENTO_CONFIRMADO')
+                OR COALESCE((SELECT p.pagar_manobristas FROM permissao_perfil p WHERE p.perfil = u.nivel), TRUE))
             """;
     private static final String CAIXA = """
              FROM notificacao n JOIN notificacao_evento e ON e.id = n.evento_id

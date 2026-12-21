@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { BotaoCopiar } from './BotaoCopiar';
 import { Confirmar } from './Confirmar';
 import { dataHora } from './formatos';
 import { Icone } from './Icone';
@@ -59,15 +60,6 @@ export function AgendaGoogle({ variante = 'cartao' }: { variante?: 'cartao' | 'p
     }
   }
 
-  async function copiar() {
-    if (!novoLink) return;
-    try {
-      await navigator.clipboard.writeText(novoLink);
-      avisos.sucesso('Link copiado.');
-    } catch {
-      avisos.erro(null, 'Não foi possível copiar. Selecione o link e copie manualmente.');
-    }
-  }
 
   const ativo = situacao?.ativo ?? false;
 
@@ -85,9 +77,10 @@ export function AgendaGoogle({ variante = 'cartao' }: { variante?: 'cartao' | 'p
             <label className="pf-label" htmlFor="perfil-agenda-url">Seu link de agenda</label>
             <div className="perfil__agenda-campo">
               <input id="perfil-agenda-url" type="text" readOnly value={novoLink} onFocus={(e) => e.currentTarget.select()} />
-              <button type="button" className="pf-btn pf-btn--ghost pf-btn--sm" onClick={copiar}>
-                <Icone nome="copiar" tamanho={16} /> Copiar
-              </button>
+              <BotaoCopiar texto={novoLink} className="pf-btn pf-btn--ghost pf-btn--sm" aoCopiar={() => avisos.sucesso('Link copiado.')}
+                aoFalhar={() => avisos.erro(null, 'Não foi possível copiar. Selecione o link e copie manualmente.')}>
+                Copiar
+              </BotaoCopiar>
             </div>
             <p className="perfil__agenda-aviso" role="status">Copie agora: por segurança, este link não aparece de novo. Quem tiver o link vê a agenda, então não o compartilhe.</p>
             <ol className="perfil__agenda-passos">

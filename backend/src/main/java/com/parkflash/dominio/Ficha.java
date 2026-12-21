@@ -12,7 +12,7 @@ import java.util.List;
 /** Fechamento de um turno numa unidade. Os totais são calculados pelo servidor. */
 @Entity
 @SQLRestriction("situacao <> 'CANCELADA'")
-@Table(uniqueConstraints = @UniqueConstraint(name = "uk_ficha_data_unidade_turno", columnNames = {"data", "unidade_id", "turno"}))
+@Table(uniqueConstraints = @UniqueConstraint(name = "uk_ficha_turno_vigente", columnNames = {"data", "unidade_id", "turno", "vigente"}))
 public class Ficha {
 
     @Id
@@ -137,9 +137,30 @@ public class Ficha {
     public void setTotalLiquido(BigDecimal totalLiquido) { this.totalLiquido = totalLiquido; }
     public List<FichaManobrista> getManobristas() { return manobristas; }
 
-    public void setManobristas(List<FichaManobrista> manobristas) {
-        this.manobristas.clear();
-        this.manobristas.addAll(manobristas);
+    /**
+     * Troca a equipe. Com @OrderColumn o Hibernate atualiza linha a linha pela posição: tirar o primeiro
+     * ([A,B,C] -> [B,C]) gravaria B na posição 0 com B ainda na posição 1 e violaria
+     * uk_ficha_manobrista (ficha_id, manobrista_id). Trocando a coleção inteira, o Hibernate apaga
+     * todas as linhas da ficha antes de inserir a nova equipe, e qualquer remoção ou reordenação funciona.
+     * As diárias reconhecidas ficam em diaria_a_pagar (por ficha e manobrista) e não são afetadas.
+     */
+    public void setManobristas(List<FichaManobrista> novos) {
+        if (mesmaEquipe(novos)) return;
+        this.manobristas = new ArrayList<>(novos);
+    }
+
+    private boolean mesmaEquipe(List<FichaManobrista> novos) {
+        if (manobristas.size() != novos.size()) return false;
+        for (int i = 0; i < novos.size(); i++) {
+            FichaManobrista atual = manobristas.get(i);
+            FichaManobrista novo = novos.get(i);
+            if (!atual.getManobristaId().equals(novo.getManobristaId())
+                    || atual.getDiaria().compareTo(novo.getDiaria()) != 0
+                    || atual.getModalidade() != novo.getModalidade()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public List<DespesaAdicional> getDespesasAdicionais() { return despesasAdicionais; }

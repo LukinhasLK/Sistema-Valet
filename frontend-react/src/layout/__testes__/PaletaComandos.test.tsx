@@ -38,4 +38,22 @@ describe('paleta de comandos', () => {
     fireEvent.change(campo, { target: { value: 'zzzz' } });
     expect(screen.getByText(/Nada encontrado/)).toBeTruthy();
   });
+
+  it('some com Dashboard, Relatórios, Despesas e Pagamentos quando o perfil não pode abri-los', () => {
+    useAuth.setState({
+      usuario: {
+        id: 4, nome: 'Gil', email: 'g@x.com', nivel: 'Gerente',
+        permissoes: { diasFichasPassadas: null, verValores: false, verPainelRelatorios: false, pagarManobristas: false, editarFichas: false },
+      },
+      token: 't',
+    });
+    render(<MemoryRouter><PaletaComandos /></MemoryRouter>);
+    fireEvent.keyDown(document, { key: 'k', ctrlKey: true });
+    const opcoes = screen.getAllByRole('option').map((o) => o.textContent ?? '');
+    for (const nome of ['Dashboard', 'Relatórios', 'Carros por Mês', 'Despesas', 'Pagamentos']) {
+      expect(opcoes.some((t) => t.startsWith(nome))).toBe(false);
+    }
+    expect(opcoes.some((t) => t.startsWith('Fichas'))).toBe(true);
+    expect(opcoes.some((t) => t.includes('Fichas prontas para conferência'))).toBe(false);
+  });
 });

@@ -44,9 +44,12 @@ pf-dashboard {
 
 .dash__graficos {
   display: grid;
-  grid-template-columns: 730fr 382fr;
+  /* minmax(0, …) e min-width: 0 deixam o gráfico encolher: sem isso o canvas do Chart.js guarda a largura
+     de quando a tela tinha uma coluna só e entorta a grade ao voltar para duas. */
+  grid-template-columns: minmax(0, 730fr) minmax(0, 382fr);
   gap: 16px;
   margin-top: 16px;
+  > * { min-width: 0; }
 }
 
 .dash__info {
@@ -81,14 +84,14 @@ pf-dashboard {
 .info__hint { font-size: 12px; color: var(--pf-text-muted); }
 
 @media (max-width: 1100px) {
-  .dash__graficos { grid-template-columns: 1fr; }
+  .dash__graficos { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 767px) {
   .dash__head { margin-bottom: 16px; }
   .dash__saudacao { font-size: 21px; }
   .pf-grid-kpi.dash__kpis { grid-template-columns: repeat(2, 1fr); gap: 10px; }
-  .dash__graficos, .dash__info { grid-template-columns: 1fr; gap: 12px; margin-top: 12px; }
+  .dash__graficos, .dash__info { grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 12px; }
   .info__valor { font-size: 19px; }
 }
 

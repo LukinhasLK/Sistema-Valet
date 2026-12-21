@@ -30,6 +30,8 @@ interface Props<V extends string | number> {
   invalido?: boolean;
   /** Nome acessível do botão quando o texto visível é outro (ex.: placeholder "Selecione…"). */
   nomeAcessivel?: string;
+  /** Texto da lista quando não há opção nenhuma (sem busca). Padrão: "Nenhuma opção disponível." */
+  textoVazio?: string;
 }
 
 const normalizar = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -39,7 +41,7 @@ const normalizar = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toL
  * Padrão "listbox" acessível: setas, Home/End, Enter/Espaço, Esc, Tab e digitação da inicial.
  * No celular abre como folha na parte de baixo da tela.
  */
-export function Seletor<V extends string | number>({ rotulo, valor, opcoes, aoMudar, children, className, buscaAPartirDe = 9, aoSair, invalido, nomeAcessivel }: Props<V>) {
+export function Seletor<V extends string | number>({ rotulo, valor, opcoes, aoMudar, children, className, buscaAPartirDe = 9, aoSair, invalido, nomeAcessivel, textoVazio = 'Nenhuma opção disponível.' }: Props<V>) {
   const id = useId();
   const isMobile = useIsMobile();
   const botao = useRef<HTMLButtonElement>(null);
@@ -178,7 +180,7 @@ export function Seletor<V extends string | number>({ rotulo, valor, opcoes, aoMu
                 </li>
               );
             })}
-            {!visiveis.length && <li className="pf-seletor__vazio" role="presentation">Nada encontrado.</li>}
+            {!visiveis.length && <li className="pf-seletor__vazio" role="presentation">{busca ? 'Nada encontrado.' : textoVazio}</li>}
           </ul>
         </motion.div>
       )}

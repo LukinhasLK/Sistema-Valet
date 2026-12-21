@@ -73,16 +73,12 @@ Os testes de uso real rodam num backend de demonstração local (H2, porta 18082
 
 Roteiro de 9 passos filtrado por perfil (o operador não vê painel nem pagamentos), convite no primeiro acesso ("Fazer o tour", "Lembrar depois", "Não mostrar mais"), destaque do componente com recorte animado, setas do teclado, "Pular tour", "Continuar depois" (Esc), retomar e rever pelo Perfil ou pela paleta. Progresso salvo **por usuário e por aparelho** (localStorage, versionado). Há dica contextual por tela (Fichas). Para o mascote 3D: `registrarMascote(Componente)` em `nucleo/onboarding/mascote.ts`. O componente recebe `humor`, `falando`, `passo`, `lado` e `reduzirMovimento`; o tour já informa o humor de cada passo.
 
-## 9. Segurança — senha `123456`
+## 9. Segurança de acesso
 
-- **Removido**: a dica no login.
-- **Backend do Park Flash**: não há senha padrão na criação de usuários. A senha é obrigatória (mínimo de 6 caracteres) e o primeiro administrador vem de `ADMIN_SENHA`. `123456` só existe na seed `db/demo/V2__dados_demonstracao.sql`, que **não roda em produção** (o perfil `postgres` usa só `db/migration`).
-- **Risco real**: o ValetGest antigo criava `dono@valetgest.com` e `gerente1@valetgest.com` com `123456`. Essas contas já foram desativadas, mas os **hashes dos demais usuários foram importados como estavam**, então qualquer pessoa que ainda use `123456` continua com essa senha.
-- **Propostas** (precisam de autorização, porque mexem em backend ou produção):
-  1. conferência somente leitura dos hashes contra `123456`, sem trocar nada;
-  2. forçar a troca de senha no próximo acesso para quem estiver nessa situação;
-  3. limite de tentativas de login (hoje não existe);
-  4. mínimo de 8 caracteres para senhas novas.
+- **Removido**: a dica de senha na tela de login.
+- **Backend do Park Flash**: não há senha padrão na criação de usuários. A senha é obrigatória e o primeiro administrador vem de `ADMIN_SENHA`. A senha de demonstração só existe na seed local `db/demo`, que **não roda em produção** (o perfil `postgres` usa só `db/migration`).
+- O login tem limite de tentativas e as senhas novas têm tamanho mínimo.
+- O acompanhamento das contas vindas do sistema antigo é tratado fora deste documento.
 
 ## 10. Pendências funcionais (próxima etapa de paridade)
 

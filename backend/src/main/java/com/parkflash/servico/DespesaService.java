@@ -24,8 +24,11 @@ public class DespesaService {
     private final DespesaRepository despesas;
     private final UnidadeRepository unidades;
     private final JdbcClient jdbc;
+    private final EventoFinanceiroService financeiroEventos;
 
-    public DespesaService(DespesaRepository despesas, UnidadeRepository unidades, JdbcClient jdbc) {
+    public DespesaService(DespesaRepository despesas, UnidadeRepository unidades, JdbcClient jdbc,
+                          EventoFinanceiroService financeiroEventos) {
+        this.financeiroEventos = financeiroEventos;
         this.despesas = despesas;
         this.unidades = unidades;
         this.jdbc = jdbc;
@@ -55,6 +58,9 @@ public class DespesaService {
         acesso.exigir(despesa.getUnidadeId());
         acesso.exigir(dto.unidadeId());
         if (despesa.isCancelada()) throw new ConflitoException("Uma despesa cancelada não pode ser alterada.");
+        if (!despesa.getData().equals(dto.data()) || !despesa.getUnidadeId().equals(dto.unidadeId())) {
+            financeiroEventos.exigirDentroDoEvento(EventoFinanceiroService.Registro.DESPESA, id, dto.data(), dto.unidadeId());
+        }
         auditar(despesa, ator.id(), "ANTES_EDICAO", null);
         preencher(despesa, dto);
         auditar(despesa, ator.id(), "EDITAR", null);

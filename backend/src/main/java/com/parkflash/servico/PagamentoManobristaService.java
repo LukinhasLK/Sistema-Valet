@@ -129,10 +129,10 @@ public class PagamentoManobristaService {
 
         for (Saldo diaria : diarias) {
             jdbc.sql("""
-                    INSERT INTO pagamento_manobrista_item (pagamento_id, diaria_id, revisao, unidade_nome)
-                    VALUES (:pagamento, :diaria, :revisao, :unidade)
+                    INSERT INTO pagamento_manobrista_item (pagamento_id, diaria_id, revisao, unidade_nome, valor)
+                    VALUES (:pagamento, :diaria, :revisao, :unidade, :valor)
                     """).param("pagamento", id).param("diaria", diaria.id()).param("revisao", diaria.revisao())
-                    .param("unidade", diaria.unidade()).update();
+                    .param("unidade", diaria.unidade()).param("valor", diaria.valor()).update();
         }
         jdbc.sql("""
                 UPDATE diaria_a_pagar SET pagamento_ativo_id = :pagamento, revisao = revisao + 1 WHERE id IN (:ids)
@@ -239,6 +239,20 @@ public class PagamentoManobristaService {
                                   BigDecimal valor, String reconhecedor, Long pagamentoAtivoId) {}
 
     /**
+     * Corrige o valor de uma diária cujo pagamento foi estornado, acompanhando a edição da ficha (que já está travada).
+     * O pagamento estornado não muda: cada item guarda o valor da época. A revisão sobe para que uma tela aberta com o
+     * valor antigo não consiga pagar. Devolve false se a diária tem pagamento valendo ou nunca foi paga.
+     */
+    boolean corrigirValorEstornado(long fichaId, long manobristaId, BigDecimal valor) {
+        bloquearManobrista(jdbc, manobristaId); // a mesma trava de confirmar e estornar
+        return jdbc.sql("""
+                UPDATE diaria_a_pagar SET custo = :valor, valor = :valor, revisao = revisao + 1
+                WHERE ficha_id = :ficha AND manobrista_id = :manobrista AND pagamento_ativo_id IS NULL
+                  AND EXISTS (SELECT 1 FROM pagamento_manobrista_item i WHERE i.diaria_id = diaria_a_pagar.id)
+                """).param("valor", valor).param("ficha", fichaId).param("manobrista", manobristaId).update() == 1;
+    }
+
+    /**
      * Anula uma diária lançada errada. Só a gestão (regra de rota) e só se a diária nunca entrou em
      * nenhum pagamento: o que já foi pago, mesmo estornado, fica no histórico financeiro.
      * A diária sai do saldo a pagar e fica registrada em diaria_anulacao; a ficha volta a poder
@@ -255,12 +269,12 @@ public class PagamentoManobristaService {
                 .query(DiariaAnulavel.class).optional().orElseThrow(() -> new NaoEncontradoException("Diária não encontrada."));
         AcessoUnidades.de(ator).exigir(diaria.unidadeId());
         if (diaria.pagamentoAtivoId() != null) {
-            throw new ConflitoException("Esta diária já foi paga. Estorne o pagamento antes de anular.");
+            throw new ConflitoException("Esta diária já foi paga. Para corrigir o valor, estorne o pagamento e edite a ficha #" + fichaId + ".");
         }
         boolean jaPaga = jdbc.sql("SELECT EXISTS(SELECT 1 FROM pagamento_manobrista_item WHERE diaria_id = :id)")
                 .param("id", diariaId).query(Boolean.class).single();
         if (jaPaga) {
-            throw new ConflitoException("Esta diária fez parte de um pagamento estornado e fica no histórico; ela não pode ser anulada.");
+            throw new ConflitoException("Esta diária fez parte de um pagamento estornado e fica no histórico; ela não pode ser anulada. Para corrigir o valor, edite a ficha #" + fichaId + ".");
         }
         jdbc.sql("""
                 INSERT INTO diaria_anulacao (diaria_id, ficha_id, manobrista_id, unidade_id, data_trabalho, valor,

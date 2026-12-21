@@ -23,7 +23,9 @@ export function CartaoKpi({ rotulo, valor, numero, formato, dica, icone, tom = '
     if (numero === undefined || !formato || !ref.current) return;
     const de = anterior.current ?? 0;
     anterior.current = numero;
-    return contar(ref.current, de, numero, formato);
+    // Contagem de coisas (fichas, carros): nada de "4,836 fichas" no meio da animação.
+    const inteiro = Number.isInteger(numero) && Number.isInteger(de);
+    return contar(ref.current, de, numero, inteiro ? (n) => formato(Math.round(n)) : formato);
   }, [numero, formato]);
 
   return (

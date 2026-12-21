@@ -96,6 +96,14 @@ export interface Confirmacao {
 }
 
 const URL = '/pagamentos-manobristas';
+/** O servidor aceita no máximo 100 diárias num mesmo pagamento. */
+export const MAX_DIARIAS_POR_PAGAMENTO = 100;
+/** Maior página que o servidor devolve (tamanho máximo de /diarias). */
+const TAMANHO_MAXIMO = 50;
+/** Trava de segurança da paginação (50 × 40 = 2.000 diárias de uma pessoa). */
+const LIMITE_PAGINAS = 40;
+/** Diárias ainda sem pagamento ativo: as nunca pagas e as que voltaram ao saldo por estorno. */
+const SITUACOES_COM_SALDO: Situacao[] = ['PENDENTE', 'ESTORNADO'];
 
 /** Só envia filtros preenchidos (o Angular omitia vazios e zeros). */
 function params(filtro: FiltroPagamentos): Parametros {
@@ -104,10 +112,47 @@ function params(filtro: FiltroPagamentos): Parametros {
   return saida;
 }
 
+/** Todas as diárias com saldo (pendentes e estornadas) que atendem ao filtro, percorrendo as páginas. */
+async function comSaldo(filtro: FiltroPagamentos): Promise<Diaria[]> {
+  const porId = new Map<number, Diaria>();
+  for (const situacao of SITUACOES_COM_SALDO) {
+    const consulta = { ...filtro, situacao };
+    for (let pagina = 0; pagina < LIMITE_PAGINAS; pagina++) {
+      const dados = await pagamentosServico.listar<Diaria>('diarias', consulta, pagina, TAMANHO_MAXIMO);
+      for (const d of dados.itens) if (d.saldo > 0) porId.set(d.id, d);
+      if (dados.itens.length < TAMANHO_MAXIMO || (pagina + 1) * TAMANHO_MAXIMO >= dados.total) break;
+      // Chegou à trava sem acabar: não dá para afirmar que não há mais nada.
+      if (pagina === LIMITE_PAGINAS - 1) throw new Error('Diárias demais para conferir de uma vez.');
+    }
+  }
+  return [...porId.values()];
+}
+
 export const pagamentosServico = {
   resumo: (filtro: FiltroPagamentos) => api.get<Resumo>(`${URL}/resumo`, params(filtro)),
-  listar: <T>(aba: Aba, filtro: FiltroPagamentos, pagina: number) =>
-    api.get<Pagina<T>>(`${URL}/${aba}`, { ...params(filtro), pagina }),
+  listar: <T>(aba: Aba, filtro: FiltroPagamentos, pagina: number, tamanho?: number) =>
+    api.get<Pagina<T>>(`${URL}/${aba}`, { ...params(filtro), pagina, ...(tamanho ? { tamanho } : {}) }),
+  /**
+   * Todas as diárias com saldo de um manobrista (não só a página na tela), das mais antigas às mais novas.
+   * Usa os mesmos filtros do resumo ("Quem falta pagar"), para o total bater com o que a pessoa viu.
+   */
+  async pendentesDoManobrista(filtro: FiltroPagamentos, manobristaId: number): Promise<Diaria[]> {
+    const todas = await comSaldo({ ...filtro, manobristaId });
+    return todas.filter((d) => d.manobristaId === manobristaId)
+      .sort((a, b) => (a.data === b.data ? a.id - b.id : a.data < b.data ? -1 : 1));
+  },
+  /**
+   * Das fichas de um pagamento, as que ficaram sem nenhuma diária com saldo (de qualquer manobrista).
+   * Toda diária tem a data de trabalho da própria ficha: basta consultar as com saldo naqueles dias.
+   */
+  async fichasQuitadas(itens: Pick<Pagamento['itens'][number], 'fichaId' | 'data'>[]): Promise<number[]> {
+    const fichas = new Set(itens.map((i) => i.fichaId));
+    for (const data of new Set(itens.map((i) => i.data))) {
+      const pendentes = await comSaldo({ inicio: data, fim: data, manobristaId: 0, unidadeId: 0, busca: '', situacao: '' });
+      for (const d of pendentes) fichas.delete(d.fichaId);
+    }
+    return [...fichas];
+  },
   reconhecer: (candidato: Candidato, valor: string) =>
     api.post<{ id: number }>(`${URL}/conferencia/${candidato.fichaId}`, {
       manobristaId: candidato.manobristaId, custoConferido: candidato.custo, valor,

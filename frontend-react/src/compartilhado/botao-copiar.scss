@@ -1,0 +1,7 @@
+// O toque do botão de copiar é animado pelo Animate UI (motion, transform inline);
+// o :active do .pf-btn não pode animar a mesma propriedade.
+.pf-btn.botao-copiar {
+  transition-property: background-color, border-color, color, box-shadow;
+  &:active:not(:disabled) { transform: none; }
+  &[data-copied] { color: var(--pf-success, currentColor); }
+}

@@ -21,6 +21,13 @@ public class Unidade {
     @Column(nullable = false)
     private boolean ativa = true;
 
+    /** ID da agenda do Google desta unidade (opcional). Vazio: a unidade não é publicada no Google. */
+    @Column(name = "google_calendar_id", length = 255)
+    private String googleCalendarId;
+
+    public String getGoogleCalendarId() { return googleCalendarId; }
+    public void setGoogleCalendarId(String googleCalendarId) { this.googleCalendarId = googleCalendarId; }
+
     public boolean isAtiva() { return ativa; }
     public void setAtiva(boolean ativa) { this.ativa = ativa; }
 

@@ -1,5 +1,6 @@
 import { NivelAcesso } from '../modelos';
-import { podeAcessar } from '../servicos/permissoes';
+import type { PermissoesEfetivas } from '../modelos';
+import { permissoesAtuais, podeAcessar } from '../servicos/permissoes';
 import type { HumorMascote } from './mascote';
 
 /**
@@ -99,8 +100,8 @@ const PASSOS: PassoTour[] = [
 ];
 
 /** Passos que o nível pode ver (o tour nunca leva a uma tela sem permissão). */
-export function roteiroDo(nivel: NivelAcesso | null): PassoTour[] {
-  return PASSOS.filter((p) => !p.exige || podeAcessar(nivel, p.exige));
+export function roteiroDo(nivel: NivelAcesso | null, permissoes: PermissoesEfetivas = permissoesAtuais()): PassoTour[] {
+  return PASSOS.filter((p) => !p.exige || podeAcessar(nivel, p.exige, permissoes));
 }
 
 /** Dicas contextuais: aparecem uma vez por tela, sem bloquear o uso. */

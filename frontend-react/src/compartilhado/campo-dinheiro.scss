@@ -1,0 +1,31 @@
+/* Campo de dinheiro: "R$" fixo à esquerda, valor alinhado à direita com números tabulares. */
+.pf-dinheiro {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+
+.pf-dinheiro__prefixo {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--pf-text-muted);
+  pointer-events: none;
+}
+
+.pf-input.pf-dinheiro__campo {
+  padding-left: 38px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.pf-dinheiro[data-desabilitado] .pf-dinheiro__prefixo { opacity: .6; }
+
+/* Celular: 16 px evita o zoom automático do iPhone ao tocar no campo. */
+@media (max-width: 767px), (pointer: coarse) {
+  .pf-input.pf-dinheiro__campo { font-size: 16px; }
+  .pf-dinheiro__prefixo { font-size: 15px; }
+}

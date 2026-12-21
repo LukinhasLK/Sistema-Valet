@@ -4,6 +4,8 @@ import com.parkflash.dominio.NivelAcesso;
 import com.parkflash.dominio.Usuario;
 import com.parkflash.erro.NaoEncontradoException;
 import com.parkflash.repositorio.UsuarioRepository;
+import com.parkflash.servico.MontadorEventoAgenda.EscalaAgenda;
+import com.parkflash.servico.MontadorEventoAgenda.EventoAgenda;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -114,17 +116,6 @@ public class CalendarioService {
 
     // ---------------------------------------------------------------- consultas
 
-    record EventoAgenda(long id, String nome, String contratante, String local, LocalDateTime inicio, LocalDateTime fim,
-                        String responsavel, String situacao, String observacoes, int veiculosPrevistos,
-                        int equipePrevista, String unidade) {}
-
-    record EscalaAgenda(long id, LocalDateTime inicio, LocalDateTime fim, String responsavel, String situacao,
-                        String observacoes, String unidade, String evento, String local, List<String> equipe) {
-        EscalaAgenda comEquipe(List<String> nomes) {
-            return new EscalaAgenda(id, inicio, fim, responsavel, situacao, observacoes, unidade, evento, local, nomes);
-        }
-    }
-
     private List<EventoAgenda> eventos(String filtro, Set<Long> unidades, LocalDateTime de, LocalDateTime ate) {
         var consulta = jdbc.sql("""
                 SELECT x.id, x.nome, x.contratante, x.local, x.inicio, x.fim, x.responsavel, x.situacao, x.observacoes,
@@ -161,33 +152,17 @@ public class CalendarioService {
     // ---------------------------------------------------------------- iCalendar
 
     private String vevento(EventoAgenda e) {
-        var descricao = new StringBuilder()
-                .append("Contratante: ").append(e.contratante())
-                .append("\nResponsável: ").append(e.responsavel())
-                .append("\nUnidade: ").append(e.unidade())
-                .append("\nVeículos previstos: ").append(e.veiculosPrevistos())
-                .append("\nEquipe prevista: ").append(e.equipePrevista())
-                .append("\nSituação: ").append(rotulo(e.situacao()));
-        if (temTexto(e.observacoes())) descricao.append("\n\n").append(e.observacoes());
-        return item("evento-" + e.id(), "Evento: " + e.nome(), e.inicio(), e.fim(), e.local(),
-                descricao.toString(), e.situacao());
+        return item("evento-" + e.id(), MontadorEventoAgenda.evento(e));
     }
 
     private String vescala(EscalaAgenda e) {
-        String titulo = "Escala: " + (temTexto(e.evento()) ? e.evento() : e.unidade());
-        var descricao = new StringBuilder()
-                .append("Responsável: ").append(e.responsavel())
-                .append("\nUnidade: ").append(e.unidade())
-                .append("\nEquipe: ").append(e.equipe().isEmpty() ? "—" : String.join(", ", e.equipe()))
-                .append("\nSituação: ").append(rotulo(e.situacao()));
-        if (temTexto(e.observacoes())) descricao.append("\n\n").append(e.observacoes());
-        return item("escala-" + e.id(), titulo, e.inicio(), e.fim(),
-                temTexto(e.local()) ? e.local() : e.unidade(), descricao.toString(), e.situacao());
+        return item("escala-" + e.id(), MontadorEventoAgenda.escala(e));
     }
 
-    private String item(String uid, String titulo, LocalDateTime inicio, LocalDateTime fim, String local,
-                        String descricao, String situacao) {
-        boolean firme = !situacao.startsWith("PLANEJAD");
+    private String item(String uid, MontadorEventoAgenda.Item i) {
+        String titulo = i.titulo(), local = i.local(), descricao = i.descricao();
+        LocalDateTime inicio = i.inicio(), fim = i.fim();
+        boolean firme = i.firme();
         return linha("BEGIN:VEVENT")
                 + linha("UID:" + uid + "@parkflash")
                 + linha("DTSTAMP:" + UTC.format(OffsetDateTime.now(relogio).withOffsetSameInstant(ZoneOffset.UTC)))
@@ -244,22 +219,6 @@ public class CalendarioService {
             i += Character.charCount(ponto);
         }
         return saida.append("\r\n").toString();
-    }
-
-    private static String rotulo(String situacao) {
-        return switch (situacao) {
-            case "PLANEJADO" -> "Planejado";
-            case "CONFIRMADO" -> "Confirmado";
-            case "REALIZADO" -> "Realizado";
-            case "PLANEJADA" -> "Planejada";
-            case "CONFIRMADA" -> "Confirmada";
-            case "REALIZADA" -> "Realizada";
-            default -> situacao;
-        };
-    }
-
-    private static boolean temTexto(String valor) {
-        return valor != null && !valor.isBlank();
     }
 
     static String hash(String token) {

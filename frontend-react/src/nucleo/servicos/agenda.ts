@@ -17,6 +17,8 @@ export interface Evento {
   responsavel: string;
   valorContratado: number | null;
   despesasPrevistas: number | null;
+  /** O servidor escondeu os valores deste evento (perfil sem "ver valores"): chegam null. */
+  valoresOcultos?: boolean;
   situacao: SituacaoEvento;
   observacoes: string;
 }

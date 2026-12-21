@@ -547,8 +547,18 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--pf-blue); }
     .pf-input, .pf-select { min-width: 0; flex: 1 1 calc(50% - 4px); }
     .pf-filters__search { flex: 1 1 100%; }
   }
-  .pf-btn { min-height: 42px; }
-  .pf-btn--sm { min-height: 34px; }
+  .pf-btn, .pf-btn--sm { min-height: 44px; }
+  /* Editar, Excluir, Ver diárias: 44 px de altura para o dedo (o texto continua do mesmo tamanho). */
+  main :is(.acao, .card-unidade__editar, .saldo-unidade .pf-link-btn) { display: inline-flex; align-items: center; min-height: 44px; }
+  main .card-unidade__editar { justify-content: center; min-width: 44px; }
+  main .pf-table { font-size: 13px; }
+  main .pf-table :is(th, td) { padding-inline: 8px; }
+  main .pf-table th { white-space: normal; }
+}
+
+/* Tablet: com o menu ao lado, quatro indicadores por linha cortavam os valores. */
+@media (min-width: 768px) and (max-width: 1000px) {
+  .pf-grid-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 /* --------------------------------------------------------------------------
@@ -665,4 +675,30 @@ html:has(pf-modal [aria-modal='true']) { overflow: hidden; }
   p { color: var(--pf-text-muted); max-width: 36ch; margin: 0 auto 8px; }
   .sem-conexao__mascote { display: flex; justify-content: center; margin-bottom: 8px; p { max-width: none; margin: 0; } }
   .pf-btn { justify-self: center; }
+}
+
+/* Campos numéricos sem as setinhas do navegador: atrapalham ao digitar (pedido do dono). */
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+/* Celular e telas de toque: campos com 16 px. Abaixo disso o iPhone dá zoom ao tocar no campo e a tela "pula".
+   !important de propósito: vence os tamanhos menores dos componentes (busca, filtros) só nessas telas. */
+@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+/* Dicas de atalho de teclado não fazem sentido em telas de toque. */
+@media (hover: none) and (pointer: coarse) {
+  .so-teclado { display: none !important; }
 }

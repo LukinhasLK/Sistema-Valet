@@ -159,7 +159,8 @@ public class PagamentoManobristaConsultas {
         if (registros.isEmpty()) return List.of();
         Map<Long, List<Item>> itens = new HashMap<>();
         jdbc.sql("""
-                SELECT i.pagamento_id, d.id, d.ficha_id, i.unidade_nome, d.data_trabalho, d.valor
+                SELECT i.pagamento_id, d.id, d.ficha_id, i.unidade_nome, d.data_trabalho,
+                       COALESCE(i.valor, d.valor) AS valor
                 FROM pagamento_manobrista_item i JOIN diaria_a_pagar d ON d.id = i.diaria_id
                 WHERE i.pagamento_id IN (:ids) ORDER BY d.data_trabalho, d.id
                 """).param("ids", registros.stream().map(Registro::id).toList())

@@ -49,7 +49,7 @@ const distancia = (a: Direcao, b: Direcao) => Math.hypot(a.x - b.x, a.y - b.y);
  * Um único par de ouvintes passivos no documento (focusin/pointerdown); a medida roda em rAF e só há
  * re-render quando o alvo muda além do limiar (nada por mousemove). Desligado (`ativo` falso) não escuta nada.
  */
-export function useAlvoDoOlhar(mascote: RefObject<HTMLElement>, ativo = true): AlvoDoOlhar {
+export function useAlvoDoOlhar(mascote: RefObject<HTMLElement | null>, ativo = true): AlvoDoOlhar {
   const [estado, setEstado] = useState<{ olhar: Direcao | undefined; modo: ModoOlhar; saltos: number }>(
     { olhar: undefined, modo: 'livre', saltos: 0 },
   );

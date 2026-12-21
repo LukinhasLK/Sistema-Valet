@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useRef, useState } from 'react';
 import { CabecalhoPagina } from '../../compartilhado/CabecalhoPagina';
 import { Confirmar } from '../../compartilhado/Confirmar';
 import { HistoricoAdministrativo } from '../../compartilhado/HistoricoAdministrativo';
@@ -8,10 +8,12 @@ import { Modal } from '../../compartilhado/Modal';
 import { useFormulario } from '../../compartilhado/useFormulario';
 import { mensagemDeErro } from '../../nucleo/servicos/api';
 import { avisos } from '../../nucleo/estado/aviso';
+import { reagir } from '../../nucleo/servicos/reacoes';
 import { useIsMobile } from '../../nucleo/estado/layout';
 import { unidadesServico, useUnidades } from '../../nucleo/estado/unidades';
 import { Unidade } from '../../nucleo/modelos';
 import { EstadoVazio } from '../../compartilhado/EstadoVazio';
+import { idAgendaGoogleValido } from './agendaGoogle';
 import './unidades.scss';
 
 export default function Unidades() {
@@ -22,30 +24,48 @@ export default function Unidades() {
   const [paraDesativar, setParaDesativar] = useState<Unidade | null>(null);
   const [paraExcluir, setParaExcluir] = useState<Unidade | null>(null);
   const [recusada, setRecusada] = useState<{ unidade: Unidade; mensagem: string } | null>(null);
-  const f = useFormulario({ nome: '', endereco: '', telefone: '', ativa: true }, (v) => ({
+  /** Trava contra dois toques: o estado mostra "Salvando…" e o ref barra o reenvio antes do novo render. */
+  const [salvando, setSalvando] = useState(false);
+  const salvandoRef = useRef(false);
+  const f = useFormulario({ nome: '', endereco: '', telefone: '', ativa: true, googleCalendarId: '' }, (v) => ({
     nome: !v.nome,
     endereco: !v.endereco,
     telefone: !telefoneValido(v.telefone),
+    googleCalendarId: !idAgendaGoogleValido(v.googleCalendarId),
   }));
+  const [valoresIniciais, setValoresIniciais] = useState(f.valores);
+  /** Algo foi digitado desde que o formulário abriu (para perguntar antes de descartar). */
+  const formularioSujo = formAberto && JSON.stringify(f.valores) !== JSON.stringify(valoresIniciais);
 
   function abrir(unidade?: Unidade) {
     setEditando(unidade ?? null);
-    f.resetar({ nome: unidade?.nome ?? '', endereco: unidade?.endereco ?? '', telefone: unidade?.telefone ?? '', ativa: unidade?.ativa ?? true });
+    const valores = { nome: unidade?.nome ?? '', endereco: unidade?.endereco ?? '', telefone: unidade?.telefone ?? '', ativa: unidade?.ativa ?? true, googleCalendarId: unidade?.googleCalendarId ?? '' };
+    f.resetar(valores);
+    setValoresIniciais(valores);
     setFormAberto(true);
   }
 
+  const fecharFormulario = () => { if (!salvandoRef.current) setFormAberto(false); };
+
   async function salvar(evento: FormEvent) {
     evento.preventDefault();
+    if (salvandoRef.current) return;
     if (!f.valido) {
       f.tocarTodos();
       return;
     }
+    salvandoRef.current = true;
+    setSalvando(true);
     try {
-      await unidadesServico.salvarUnidade({ ...f.valores, id: editando?.id });
+      await unidadesServico.salvarUnidade({ ...f.valores, googleCalendarId: f.valores.googleCalendarId.trim() || null, id: editando?.id });
       setFormAberto(false);
       avisos.sucesso('Unidade salva.');
     } catch (erro) {
       avisos.erro(erro);
+      reagir('erroAoSalvar');
+    } finally {
+      salvandoRef.current = false;
+      setSalvando(false);
     }
   }
 
@@ -68,8 +88,10 @@ export default function Unidades() {
     try {
       await unidadesServico.excluir(unidade.id);
       avisos.sucesso('Unidade excluída.');
+      reagir('excluido');
     } catch (erro) {
       setRecusada({ unidade, mensagem: mensagemDeErro(erro, 'Não foi possível excluir a unidade.') });
+      reagir('exclusaoRecusada');
     }
   }
 
@@ -95,60 +117,66 @@ export default function Unidades() {
           </button>
         </CabecalhoPagina>
 
-        {unidades.length === 0 ? (
-          <EstadoVazio ilustracao="vaga" titulo="Nenhuma unidade cadastrada" texto="Cadastre a primeira unidade para começar a lançar fichas." />
-        ) : isMobile ? (
-          <div className="cards">
-            {unidades.map((u) => (
-              <article key={u.id} className="pf-card card-unidade">
-                <span className="card-unidade__icone"><Icone nome="local" tamanho={20} /></span>
-                <div className="card-unidade__info">
-                  <p className="card-unidade__nome">{u.nome}</p>
-                  {u.ativa === false && <span className="pf-badge pf-badge--gray">Inativa</span>}
-                  <p className="card-unidade__endereco">{u.endereco}</p>
-                  {u.telefone && <p className="card-unidade__tel">{u.telefone}</p>}
-                  <HistoricoAdministrativo tipo="unidades" id={u.id} nome={u.nome} />
-                </div>
-                <div className="card-unidade__acoes">
-                  <button type="button" className="card-unidade__editar" onClick={() => abrir(u)} aria-label={`Editar ${u.nome}`}>
-                    <Icone nome="editar" tamanho={18} />
-                  </button>
-                  <button type="button" className="acao acao--danger" onClick={() => setParaExcluir(u)} aria-label={`Excluir ${u.nome}`}>Excluir</button>
-                </div>
-              </article>
-            ))}
-          </div>
-        ) : (
-          <div className="pf-card tabela">
-            <div className="pf-table-wrap">
-              <table className="pf-table">
-                <thead>
-                  <tr><th>Nome</th><th>Endereço</th><th>Telefone</th><th>Situação</th><th className="actions">Ações</th></tr>
-                </thead>
-                <tbody>
-                  {unidades.map((u) => (
-                    <tr key={u.id}>
-                      <td className="forte">{u.nome}</td>
-                      <td>{u.endereco || '—'}</td>
-                      <td>{u.telefone || '—'}</td>
-                      <td>{u.ativa === false ? 'Inativa' : 'Ativa'}</td>
-                      <td className="actions">
-                        <HistoricoAdministrativo tipo="unidades" id={u.id} nome={u.nome} />
-                        <button type="button" className="acao" onClick={() => abrir(u)}>Editar</button>
-                        {u.ativa !== false && <button type="button" className="acao acao--danger" onClick={() => setParaDesativar(u)}>Desativar</button>}
-                        <button type="button" className="acao acao--danger" onClick={() => setParaExcluir(u)}>Excluir</button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+        {/* Para onde o foco volta quando o botão que abriu um diálogo some (linha excluída, lista recarregada). */}
+        <div data-foco-retorno>
+          {unidades.length === 0 ? (
+            <EstadoVazio ilustracao="vaga" titulo="Nenhuma unidade cadastrada" texto="Cadastre a primeira unidade para começar a lançar fichas." />
+          ) : isMobile ? (
+            <div className="cards">
+              {unidades.map((u) => (
+                <article key={u.id} className="pf-card card-unidade">
+                  <span className="card-unidade__icone"><Icone nome="local" tamanho={20} /></span>
+                  <div className="card-unidade__info">
+                    <p className="card-unidade__nome">{u.nome}</p>
+                    {u.ativa === false && <span className="pf-badge pf-badge--gray">Inativa</span>}
+                    <p className="card-unidade__endereco">{u.endereco}</p>
+                    {u.telefone && <p className="card-unidade__tel">{u.telefone}</p>}
+                    <HistoricoAdministrativo tipo="unidades" id={u.id} nome={u.nome} />
+                  </div>
+                  <div className="card-unidade__acoes">
+                    <button type="button" className="card-unidade__editar" onClick={() => abrir(u)} aria-label={`Editar ${u.nome}`}>
+                      <Icone nome="editar" tamanho={18} />
+                    </button>
+                    {u.ativa !== false && (
+                      <button type="button" className="acao acao--danger" onClick={() => setParaDesativar(u)} aria-label={`Desativar ${u.nome}`}>Desativar</button>
+                    )}
+                    <button type="button" className="acao acao--danger" onClick={() => setParaExcluir(u)} aria-label={`Excluir ${u.nome}`}>Excluir</button>
+                  </div>
+                </article>
+              ))}
             </div>
-          </div>
-        )}
+          ) : (
+            <div className="pf-card tabela">
+              <div className="pf-table-wrap">
+                <table className="pf-table">
+                  <thead>
+                    <tr><th>Nome</th><th>Endereço</th><th>Telefone</th><th>Situação</th><th className="actions">Ações</th></tr>
+                  </thead>
+                  <tbody>
+                    {unidades.map((u) => (
+                      <tr key={u.id}>
+                        <td className="forte">{u.nome}</td>
+                        <td>{u.endereco || '—'}</td>
+                        <td>{u.telefone || '—'}</td>
+                        <td>{u.ativa === false ? 'Inativa' : 'Ativa'}</td>
+                        <td className="actions">
+                          <HistoricoAdministrativo tipo="unidades" id={u.id} nome={u.nome} />
+                          <button type="button" className="acao" onClick={() => abrir(u)}>Editar</button>
+                          {u.ativa !== false && <button type="button" className="acao acao--danger" onClick={() => setParaDesativar(u)}>Desativar</button>}
+                          <button type="button" className="acao acao--danger" onClick={() => setParaExcluir(u)}>Excluir</button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       {formAberto && (
-        <Modal titulo={editando ? 'Editar unidade' : 'Nova unidade'} aoFechar={() => setFormAberto(false)}>
+        <Modal titulo={editando ? 'Editar unidade' : 'Nova unidade'} aoFechar={fecharFormulario} sujo={formularioSujo}>
           <form className="modal-form" onSubmit={salvar} noValidate>
             <div className="pf-field">
               <label className="pf-label" htmlFor="u-nome">Nome</label>
@@ -165,6 +193,16 @@ export default function Unidades() {
               <input id="u-telefone" type="tel" placeholder="(11) 0000-0000" {...f.campo('telefone', { mascara: 'telefone' })} />
               {f.invalido('telefone') && <span className="pf-error">Telefone com DDD (10 ou 11 dígitos).</span>}
             </div>
+            <div className="pf-field">
+              <label className="pf-label" htmlFor="u-google">ID da agenda do Google (opcional)</label>
+              <input id="u-google" type="text" placeholder="exemplo@group.calendar.google.com" autoComplete="off"
+                autoCapitalize="none" spellCheck={false} aria-invalid={f.invalido('googleCalendarId') || undefined}
+                aria-describedby={f.invalido('googleCalendarId') ? 'u-google-erro u-google-ajuda' : 'u-google-ajuda'} {...f.campo('googleCalendarId')} />
+              {f.invalido('googleCalendarId') && <span id="u-google-erro" className="pf-error">Use o ID da agenda, como abc123@group.calendar.google.com.</span>}
+              <span id="u-google-ajuda" className="campo-ajuda">
+                No Google Agenda: Configurações da agenda → Integrar agenda → ID da agenda. Compartilhe a agenda com a conta de serviço do Park Flash (o e-mail que termina em .iam.gserviceaccount.com) com permissão para fazer alterações.
+              </span>
+            </div>
             {editando && (
               <>
                 <label className="pf-label"><input {...f.marcador('ativa')} /> Unidade ativa</label>
@@ -172,15 +210,16 @@ export default function Unidades() {
               </>
             )}
             <div className="modal-form__acoes">
-              <button type="button" className="pf-btn pf-btn--ghost" onClick={() => setFormAberto(false)}>Cancelar</button>
-              <button type="submit" className="pf-btn pf-btn--primary">Salvar</button>
+              <button type="button" className="pf-btn pf-btn--ghost" disabled={salvando} onClick={fecharFormulario}>Cancelar</button>
+              <button type="submit" className="pf-btn pf-btn--primary" disabled={salvando} aria-busy={salvando || undefined}>{salvando ? 'Salvando…' : 'Salvar'}</button>
             </div>
           </form>
         </Modal>
       )}
 
       {paraDesativar && (
-        <Confirmar mensagem={`${paraDesativar.nome} ficará indisponível para novos lançamentos. O histórico será preservado.`}
+        <Confirmar titulo={`Desativar ${paraDesativar.nome}`} rotuloConfirmar="Desativar"
+          mensagem={`${paraDesativar.nome} ficará indisponível para novos lançamentos. O histórico será preservado.`}
           aoConfirmar={confirmarDesativacao} aoCancelar={() => setParaDesativar(null)} />
       )}
 

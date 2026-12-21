@@ -8,10 +8,12 @@ pf-divisao-lucro {
 
 .painel {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* minmax(0, …): o gráfico precisa poder encolher ao voltar de uma coluna para duas (ver dashboard.scss). */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 16px;
   margin-top: 16px;
   align-items: start;
+  > * { min-width: 0; }
 }
 
 /* Legenda ----------------------------------------------------------------- */
@@ -126,7 +128,7 @@ pf-divisao-lucro {
 }
 
 @media (max-width: 1000px) {
-  .painel { grid-template-columns: 1fr; }
+  .painel { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 767px) {

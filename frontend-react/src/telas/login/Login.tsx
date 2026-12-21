@@ -1,5 +1,6 @@
 import { CSSProperties, FormEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { destinoInterno } from '../../nucleo/servicos/destino-interno';
 import { animate, stagger } from 'motion';
 import { Icone } from '../../compartilhado/Icone';
 import { Logo } from '../../compartilhado/Logo';
@@ -22,7 +23,8 @@ const DESTAQUES = [
 
 const REPOUSO_ENTRADA_MS = 1600;
 const OCIOSO_MS = 60_000;
-const ERRO_MS = 4000;
+/** Erro de login: triste por 1,2 s (catálogo de emoções); a mensagem de erro continua na tela. */
+const ERRO_MS = 1200;
 const SURPRESA_MS = 500;
 const SUCESSO_MS = 250;
 const OLHAR_EMAIL = { x: 1, y: -0.2 };
@@ -202,7 +204,8 @@ export default function Login() {
     } finally {
       setEntrando(false);
     }
-    const destino = parametros.get('redirectTo') ?? rotaInicial(useAuth.getState().usuario?.nivel);
+    // O destino vem da URL: só vale um caminho do próprio sistema (um link forjado não pode levar a outro site).
+    const destino = destinoInterno(parametros.get('redirectTo')) ?? rotaInicial(useAuth.getState().usuario?.nivel, useAuth.getState().usuario?.permissoes);
     window.clearTimeout(timerErro.current);
     setTriste(false);
     setFeliz(true);

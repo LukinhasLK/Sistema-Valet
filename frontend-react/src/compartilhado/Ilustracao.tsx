@@ -112,8 +112,12 @@ export function Ilustracao({ nome, tamanho = 160 }: { nome: NomeIlustracao; tama
     if (reduzido()) return;
     const chegada = animate(svg, { opacity: [0, 1], scale: [0.96, 1], y: [6, 0] }, { duration: 0.5, ease: CURVA.saida });
     const pararFlutuacao = flutuar([...svg.querySelectorAll('.flutua')]);
-    const brilho = animate([...svg.querySelectorAll('.brilho')], { opacity: [0.35, 1] }, { duration: 1.6, ease: 'easeInOut', repeat: Infinity, repeatType: 'reverse', delay: 0.4 });
-    return () => { chegada.complete(); pararFlutuacao(); brilho.stop(); };
+    // Nem todo desenho tem brilho ("vaga", "equipe", "calendario"): animate([]) lança "No valid elements provided".
+    const comBrilho = [...svg.querySelectorAll('.brilho')];
+    const brilho = comBrilho.length
+      ? animate(comBrilho, { opacity: [0.35, 1] }, { duration: 1.6, ease: 'easeInOut', repeat: Infinity, repeatType: 'reverse', delay: 0.4 })
+      : null;
+    return () => { chegada.complete(); pararFlutuacao(); brilho?.stop(); };
   }, [nome]);
   return (
     <svg ref={ref} width={tamanho} height={tamanho * 0.72} viewBox="0 0 160 115" aria-hidden="true" focusable="false" className="pf-ilustracao">

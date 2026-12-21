@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNivel } from '../../nucleo/estado/auth';
 import { ErroHttp, mensagemDeErro } from '../../nucleo/servicos/api';
 import { pagamentosServico, Pix, TipoPix } from '../../nucleo/servicos/pagamentos-manobristas';
+import { BotaoCopiar } from '../../compartilhado/BotaoCopiar';
 import { CampoSelecao } from '../../compartilhado/CampoSelecao';
 import './pix-manobrista.scss';
 
@@ -19,6 +20,8 @@ export function PixManobrista({ manobristaId }: { manobristaId: number }) {
   const [feedback, setFeedback] = useState('');
   const [carregando, setCarregando] = useState(true);
   const [ocupado, setOcupado] = useState(false);
+  /** Barra o segundo toque antes do novo render (o estado sozinho chega atrasado). */
+  const ocupadoRef = useRef(false);
   const [editando, setEditando] = useState(false);
   const [tipo, setTipo] = useState<TipoPix>('CPF');
   const [chave, setChave] = useState('');
@@ -49,7 +52,8 @@ export function PixManobrista({ manobristaId }: { manobristaId: number }) {
   }
 
   async function executar(acao: () => Promise<void>) {
-    if (ocupado) return;
+    if (ocupadoRef.current) return;
+    ocupadoRef.current = true;
     setOcupado(true);
     setErro('');
     setFeedback('');
@@ -58,12 +62,13 @@ export function PixManobrista({ manobristaId }: { manobristaId: number }) {
     } catch (e) {
       setErro(mensagemDeErro(e));
     } finally {
+      ocupadoRef.current = false;
       setOcupado(false);
     }
   }
 
   const salvar = () => {
-    if (!chave.trim() || ocupado) return;
+    if (!chave.trim() || ocupadoRef.current) return;
     void executar(async () => {
       setPix(await pagamentosServico.salvarPix(manobristaId, tipo, chave));
       cancelar();
@@ -71,14 +76,6 @@ export function PixManobrista({ manobristaId }: { manobristaId: number }) {
     });
   };
   const revelar = () => void executar(async () => setRevelada((await pagamentosServico.revelarPix(manobristaId)).chave));
-  async function copiar() {
-    try {
-      await navigator.clipboard.writeText(revelada);
-      setFeedback('Chave copiada.');
-    } catch {
-      setFeedback('Selecione a chave completa e copie pelo teclado ou pelo menu do dispositivo.');
-    }
-  }
 
   return (
     <pf-pix-manobrista>
@@ -97,7 +94,10 @@ export function PixManobrista({ manobristaId }: { manobristaId: number }) {
                     <label className="pf-label" htmlFor="pix-revelada">Chave completa</label>
                     <input className="pf-input" id="pix-revelada" readOnly value={revelada} onFocus={(e) => e.target.select()} />
                     <div className="acoes">
-                      <button type="button" className="pf-btn pf-btn--ghost" onClick={copiar}>Copiar chave</button>
+                      <BotaoCopiar texto={revelada} aoCopiar={() => setFeedback('Chave copiada.')}
+                        aoFalhar={() => setFeedback('Selecione a chave completa e copie pelo teclado ou pelo menu do dispositivo.')}>
+                        Copiar chave
+                      </BotaoCopiar>
                       <button type="button" className="pf-btn pf-btn--ghost" onClick={ocultar}>Ocultar</button>
                     </div>
                   </div>
@@ -131,7 +131,7 @@ export function PixManobrista({ manobristaId }: { manobristaId: number }) {
                 </div>
                 <div className="acoes">
                   <button type="button" className="pf-btn pf-btn--ghost" onClick={cancelar} disabled={ocupado}>Cancelar edição</button>
-                  <button type="button" className="pf-btn pf-btn--dark" onClick={salvar} disabled={ocupado || !chave.trim()}>Salvar chave</button>
+                  <button type="button" className="pf-btn pf-btn--dark" onClick={salvar} disabled={ocupado || !chave.trim()}>{ocupado ? 'Salvando…' : 'Salvar chave'}</button>
                 </div>
               </>
             )}

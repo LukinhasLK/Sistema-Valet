@@ -1,9 +1,10 @@
 import { render, screen } from '@testing-library/react';
 import { gsap } from 'gsap';
 import type { HumorMascote } from '../../nucleo/onboarding/mascote';
-import { Perdidinho, direcaoApontada, direcaoDoAlvo, olhosDoHumor, posturaDoHumor, sobrancelhasDoHumor } from './Perdidinho';
+import { Perdidinho, direcaoApontada, direcaoDoAlvo, olhosDoHumor, posturaDoHumor, sobrancelhasDoHumor, tocarReacao, type TipoReacao } from './Perdidinho';
 
-const HUMORES: HumorMascote[] = ['acenando', 'explicando', 'apontando', 'comemorando', 'pensando', 'feliz', 'triste', 'chorando', 'surpreso', 'dormindo'];
+const NOVOS: HumorMascote[] = ['orgulhoso', 'aliviado', 'sonolento', 'envergonhado', 'curioso'];
+const HUMORES: HumorMascote[] = ['acenando', 'explicando', 'apontando', 'comemorando', 'pensando', 'feliz', 'triste', 'chorando', 'surpreso', 'dormindo', ...NOVOS];
 
 /** Simula o sistema pedindo "reduzir movimento". */
 function sistemaReduzido() {
@@ -92,7 +93,7 @@ describe('Perdidinho', () => {
     const esperado = sobrancelhasDoHumor(humor);
     expect(sb?.getAttribute('data-forma') ?? null).toBe(esperado);
     if (sb) expect(sb.querySelectorAll('path')).toHaveLength(esperado === 'alerta' ? 1 : 2);
-    expect(['triste', 'chorando', 'surpreso', 'pensando', 'explicando', 'apontando'].includes(humor)).toBe(!!esperado);
+    expect(['triste', 'chorando', 'surpreso', 'pensando', 'explicando', 'apontando', 'orgulhoso', 'aliviado', 'envergonhado', 'curioso'].includes(humor)).toBe(!!esperado);
   });
 
   it('feliz: olhos em arco (^^), sem sobrancelha nem lágrima', () => {
@@ -201,6 +202,15 @@ describe('Perdidinho', () => {
       expect(new Set(todas).size).toBe(SETE.length);
     });
 
+    it('os 5 humores novos se distinguem entre si e de todos os do companheiro (feliz, dormindo, pensando...)', () => {
+      const todas = [...SETE, ...NOVOS].map(assinatura);
+      expect(new Set(todas).size).toBe(SETE.length + NOVOS.length);
+      // E não só pela postura: olhos ou sobrancelhas diferem dos de feliz, dormindo e pensando.
+      const rosto = (h: HumorMascote) => `${olhosDoHumor(h)}|${sobrancelhasDoHumor(h)}`;
+      for (const novo of NOVOS) for (const velho of ['feliz', 'dormindo', 'pensando'] as HumorMascote[]) expect(rosto(novo)).not.toBe(rosto(velho));
+      expect(new Set(NOVOS.map(rosto)).size).toBe(NOVOS.length);
+    });
+
     it('acenando não é igual ao feliz: piscadela (^ + olho aberto) em vez de ^^', () => {
       expect(olhosDoHumor('acenando')).toBe('piscadela');
       expect(assinatura('acenando')).not.toBe(assinatura('feliz'));
@@ -229,10 +239,10 @@ describe('Perdidinho', () => {
       expect(container.querySelector('.perdidinho__suor')).toBeNull();
     });
 
-    it('pensando (preocupado): sobrancelhas preocupadas e gotinha de suor; nenhum outro humor tem a gota', () => {
+    it('pensando (preocupado) e envergonhado: gotinha de suor; nenhum outro humor tem a gota', () => {
       for (const humor of HUMORES) {
         const { container, unmount } = render(<Perdidinho humor={humor} falando passo="p" lado="centro" reduzirMovimento />);
-        expect(container.querySelectorAll('.perdidinho__suor')).toHaveLength(humor === 'pensando' ? 1 : 0);
+        expect(container.querySelectorAll('.perdidinho__suor')).toHaveLength(humor === 'pensando' || humor === 'envergonhado' ? 1 : 0);
         unmount();
       }
       expect(sobrancelhasDoHumor('pensando')).toBe('preocupadas');
@@ -268,6 +278,171 @@ describe('Perdidinho', () => {
       rerender(<Perdidinho humor="dormindo" falando passo="p" lado="centro" reduzirMovimento={false} />);
       expect(container.querySelector('.perdidinho--vivo .perdidinho__postura')).not.toBeNull();
       expect((container.querySelector('.perdidinho__postura') as SVGGElement).style.transform).toContain('rotate(-6.00deg)');
+    });
+  });
+
+  describe('humores novos (catálogo de emoções)', () => {
+    const raiz = (c: HTMLElement) => c.querySelector('pf-perdidinho')!;
+    const postura = (c: HTMLElement) => (c.querySelector('.perdidinho__postura') as SVGGElement).style.transform;
+    const olhar = (c: HTMLElement) => (c.querySelector('.perdidinho__olhar') as SVGGElement).style.transform;
+
+    it.each(NOVOS)('"%s" renderiza o data-humor, sem boca e sem recolorir o corpo', (humor) => {
+      const { container } = render(<Perdidinho humor={humor} falando passo="p" lado="centro" reduzirMovimento />);
+      expect(raiz(container).getAttribute('data-humor')).toBe(humor);
+      expect(container.querySelector('[class*="boca"]')).toBeNull();
+      expect(container.querySelectorAll('.perdidinho__lado rect')).toHaveLength(8);
+      expect(container.querySelector('rect[fill^="url(#"]')).not.toBeNull();
+    });
+
+    it('orgulhoso: ^^ baixos e largos (traço 3,4), sobrancelhas calmas 1 px acima, queixo erguido e olhar um pouco acima', () => {
+      const { container } = render(<Perdidinho humor="orgulhoso" falando passo="p" lado="centro" reduzirMovimento />);
+      const olhos = container.querySelector('.perdidinho__orgulhoso')!;
+      expect(olhos.getAttribute('stroke-width')).toBe('3.4');
+      expect([...olhos.querySelectorAll('path')].map((p) => p.getAttribute('d'))).toEqual(['M16.2 39.4 Q20.5 33.4 24.8 39.4', 'M31.2 39.4 Q35.5 33.4 39.8 39.4']);
+      expect(container.querySelector('.perdidinho__alegre')).toBeNull(); // não é o ^^ do feliz
+      const sb = container.querySelector('.perdidinho__sobrancelhas[data-forma="calmas"]')!;
+      expect(sb.querySelector('g')?.getAttribute('transform')).toBe('translate(0 -1)');
+      expect(postura(container)).toBe('translate(0.00px, -1.00px) rotate(-2.00deg) scale(0.97, 1.04)');
+      expect(olhar(container)).toBe('translate(0.00px, -0.78px)');
+    });
+
+    it('aliviado: olhos fechados com sobrancelhas calmas, em pé e sem "z" (não é o dormindo)', () => {
+      const { container } = render(<Perdidinho humor="aliviado" falando passo="p" lado="centro" reduzirMovimento />);
+      expect(container.querySelectorAll('.perdidinho__fechados path')).toHaveLength(2);
+      expect(raiz(container).getAttribute('data-sobrancelhas')).toBe('calmas');
+      expect(container.querySelector('.perdidinho__sobrancelhas g')?.hasAttribute('transform')).toBe(false);
+      expect(container.querySelector('.perdidinho__zzz')).toBeNull();
+      expect(postura(container)).toBe('none');
+    });
+
+    it('sonolento: pálpebras pesadas a meia altura, sem sobrancelha, cabeça a −3°', () => {
+      const { container } = render(<Perdidinho humor="sonolento" falando passo="p" lado="centro" reduzirMovimento />);
+      expect([...container.querySelectorAll('.perdidinho__pesados path')].map((p) => p.getAttribute('d')))
+        .toEqual(['M17.5 34.5 H23.5 V38 A3 3 0 0 1 17.5 38 Z', 'M32.5 34.5 H38.5 V38 A3 3 0 0 1 32.5 38 Z']);
+      expect(container.querySelector('.perdidinho__sobrancelhas, .perdidinho__zzz')).toBeNull();
+      expect(postura(container)).toBe('translate(0.00px, 0.50px) rotate(-3.00deg) scale(1, 1)');
+    });
+
+    it('envergonhado: olhos menores (altura 9) desviados, sobrancelhas sem graça, gotinha de suor e encolhido', () => {
+      const { container } = render(<Perdidinho humor="envergonhado" falando passo="p" lado="centro" reduzirMovimento />);
+      const olhos = [...container.querySelectorAll('.perdidinho__pequenos rect')];
+      expect(olhos.map((o) => o.getAttribute('height'))).toEqual(['9', '9']);
+      expect([...container.querySelectorAll('.perdidinho__sobrancelhas[data-forma="sem-graca"] path')].map((p) => p.getAttribute('d')))
+        .toEqual(['M17 26 L23 23.6', 'M33 23.6 L39 26']);
+      expect(container.querySelectorAll('.perdidinho__suor')).toHaveLength(1);
+      expect(olhar(container)).toBe('translate(-1.92px, 1.82px)');
+      expect(postura(container)).toBe('translate(0.00px, 1.00px) rotate(-3.00deg) scale(1.03, 0.96)');
+    });
+
+    it('curioso: olhos abertos, uma sobrancelha alerta e a outra calma (sem espelhar), cabeça a 7°', () => {
+      const { container } = render(<Perdidinho humor="curioso" falando passo="p" lado="centro" reduzirMovimento />);
+      expect(raiz(container).getAttribute('data-olhos')).toBe('abertos');
+      expect([...container.querySelectorAll('.perdidinho__sobrancelhas[data-forma="curiosa"] path')].map((p) => p.getAttribute('d')))
+        .toEqual(['M15.4 25.4 Q18.8 18.4 24.6 21.2', 'M32 25.2 Q35.5 23.6 39 25.6']);
+      expect(container.querySelector('.perdidinho__rosto')?.hasAttribute('transform')).toBe(false);
+      expect(postura(container)).toBe('translate(0.00px, 0.00px) rotate(7.00deg) scale(1, 1)');
+    });
+
+    it('aliviado suspira uma vez ao entrar e sonolento cabeceia uma vez (sem laço)', () => {
+      const timeline = vi.spyOn(gsap, 'timeline');
+      const { container, unmount } = render(<Perdidinho humor="aliviado" falando passo="p" lado="centro" reduzirMovimento={false} ciclos />);
+      const gesto = container.querySelector('.perdidinho__postura > g')!;
+      let linhas = timeline.mock.results.map((r) => r.value as gsap.core.Timeline);
+      const suspiro = linhas.filter((tl) => tl.getTweensOf(gesto).some((t) => t.vars.scaleY === 0.95));
+      expect(suspiro.length).toBeGreaterThan(0);
+      expect(linhas.some((tl) => tl.repeat() === -1 && tl.getTweensOf(gesto).length > 0)).toBe(false);
+      unmount();
+      timeline.mockClear();
+      const sono = render(<Perdidinho humor="sonolento" falando passo="p" lado="centro" reduzirMovimento={false} ciclos />);
+      const gesto2 = sono.container.querySelector('.perdidinho__postura > g')!;
+      linhas = timeline.mock.results.map((r) => r.value as gsap.core.Timeline);
+      const cabeceio = linhas.find((tl) => tl.getTweensOf(gesto2).some((t) => t.vars.rotation === -4))!;
+      expect(cabeceio.getTweensOf(gesto2).map((t) => t.duration())).toEqual([0.9, 0.3]);
+      expect(linhas.some((tl) => tl.repeat() === -1 && tl.getTweensOf(gesto2).length > 0)).toBe(false);
+    });
+
+    it('sonolento pisca devagar: fecha em 200 ms', () => {
+      const timeline = vi.spyOn(gsap, 'timeline');
+      const { container } = render(<Perdidinho humor="sonolento" falando passo="p" lado="centro" reduzirMovimento={false} />);
+      const olhos = container.querySelector('.perdidinho__pesados')!.parentElement!;
+      const piscar = timeline.mock.results.map((r) => r.value as gsap.core.Timeline).filter((tl) => tl.getTweensOf(olhos).length > 0);
+      expect(piscar.length).toBeGreaterThan(0);
+      piscar.forEach((tl) => expect(tl.getTweensOf(olhos)[0].duration()).toBe(0.2));
+    });
+  });
+
+  describe('reacao (gesto de momento)', () => {
+    const camada = (c: HTMLElement) => c.querySelector('.perdidinho__reacao')!;
+    const linhasDa = (spy: { mock: { results: { value: unknown }[] } }, el: Element) =>
+      spy.mock.results.map((r) => r.value as gsap.core.Timeline).filter((tl) => tl.getTweensOf(el).length > 0);
+
+    it('toca uma vez quando a chave muda (não na montagem, não ao repetir a chave), sem laço e na camada própria', () => {
+      const timeline = vi.spyOn(gsap, 'timeline');
+      const props = { humor: 'feliz' as const, falando: false, passo: 'p', lado: 'centro' as const, reduzirMovimento: false };
+      const { container, rerender } = render(<Perdidinho {...props} reacao={{ tipo: 'sim', chave: 1 }} />);
+      const el = camada(container);
+      expect(linhasDa(timeline, el)).toHaveLength(0); // montar não é "mudar"
+      rerender(<Perdidinho {...props} reacao={{ tipo: 'sim', chave: 2 }} />);
+      expect(linhasDa(timeline, el)).toHaveLength(1);
+      rerender(<Perdidinho {...props} humor="orgulhoso" reacao={{ tipo: 'sim', chave: 2 }} />); // outro humor, mesma chave
+      expect(linhasDa(timeline, el)).toHaveLength(1);
+      rerender(<Perdidinho {...props} reacao={{ tipo: 'espichar', chave: 'b' }} />);
+      const linhas = linhasDa(timeline, el);
+      expect(linhas).toHaveLength(2);
+      linhas.forEach((tl) => expect(tl.repeat()).toBe(0));
+      // Separada do humor e do olhar: o gesto do humor e o olhar ficam em outras camadas.
+      expect(el.contains(container.querySelector('.perdidinho__postura'))).toBe(true);
+      expect(el.classList.contains('perdidinho__postura')).toBe(false);
+    });
+
+    it('com reduzir movimento não toca nada', () => {
+      const timeline = vi.spyOn(gsap, 'timeline');
+      const to = vi.spyOn(gsap, 'to');
+      const props = { humor: 'feliz' as const, falando: false, passo: 'p', lado: 'centro' as const, reduzirMovimento: true };
+      const { rerender } = render(<Perdidinho {...props} reacao={{ tipo: 'pulinho', chave: 1 }} />);
+      rerender(<Perdidinho {...props} reacao={{ tipo: 'pulinho', chave: 2 }} />);
+      rerender(<Perdidinho {...props} reacao={{ tipo: 'suspiro', chave: 3 }} />);
+      expect(timeline).not.toHaveBeenCalled();
+      expect(to).not.toHaveBeenCalled();
+    });
+
+    it('com o sistema em "reduzir movimento" também não toca', () => {
+      const restaurar = sistemaReduzido();
+      try {
+        const timeline = vi.spyOn(gsap, 'timeline');
+        const props = { humor: 'feliz' as const, falando: false, passo: 'p', lado: 'centro' as const, reduzirMovimento: false };
+        const { rerender } = render(<Perdidinho {...props} reacao={{ tipo: 'nao', chave: 1 }} />);
+        rerender(<Perdidinho {...props} reacao={{ tipo: 'nao', chave: 2 }} />);
+        expect(timeline).not.toHaveBeenCalled();
+      } finally {
+        restaurar();
+      }
+    });
+
+    it.each([['sim', 0.32], ['nao', 0.24], ['espichar', 0.54], ['encolher', 0.82], ['suspiro', 1.2], ['pulinho', 0.43]] as [TipoReacao, number][])(
+      '"%s" dura o do catálogo (%s s), no máximo 1,5 s, só transform, e termina na pose neutra', (tipo, duracao) => {
+        const el = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        const tl = tocarReacao(el, tipo);
+        expect(tl.duration()).toBeCloseTo(duracao, 2);
+        expect(tl.duration()).toBeLessThanOrEqual(1.5);
+        expect(tl.repeat()).toBe(0);
+        const props = new Set(tl.getChildren().flatMap((t) => Object.keys((t as gsap.core.Tween).vars)));
+        ['width', 'height', 'top', 'left', 'filter', 'opacity'].forEach((p) => expect(props.has(p)).toBe(false));
+        tl.progress(1);
+        ['x', 'y', 'rotation'].forEach((p) => expect(Number(gsap.getProperty(el, p))).toBeCloseTo(0, 3));
+        ['scaleX', 'scaleY'].forEach((p) => expect(Number(gsap.getProperty(el, p))).toBeCloseTo(1, 3));
+        tl.kill();
+      });
+
+    it('desmontar no meio da reação interrompe o gesto', () => {
+      const timeline = vi.spyOn(gsap, 'timeline');
+      const props = { humor: 'feliz' as const, falando: false, passo: 'p', lado: 'centro' as const, reduzirMovimento: false };
+      const { container, rerender, unmount } = render(<Perdidinho {...props} reacao={{ tipo: 'suspiro', chave: 1 }} />);
+      rerender(<Perdidinho {...props} reacao={{ tipo: 'suspiro', chave: 2 }} />);
+      const [tl] = linhasDa(timeline, camada(container));
+      const matar = vi.spyOn(tl, 'kill');
+      unmount();
+      expect(matar).toHaveBeenCalled();
     });
   });
 

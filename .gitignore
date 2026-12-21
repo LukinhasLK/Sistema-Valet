@@ -50,3 +50,16 @@ application-local.properties
 *.mv.db
 *.trace.db
 /backend/data/
+
+# Credenciais e chaves: nunca vão para o Git (o repositório é público)
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+credentials*.json
+service-account*.json
+
+# Cache local do Vite e do TypeScript
+/frontend-react/.vite/

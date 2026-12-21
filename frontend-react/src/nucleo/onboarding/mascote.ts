@@ -17,10 +17,13 @@ export type HumorTour = 'acenando' | 'explicando' | 'apontando' | 'comemorando' 
 /**
  * Todos os humores do mascote. Além dos do tour: 'feliz' (deu certo, sem o alarde de
  * 'comemorando'), 'triste' (erro, sem conexão), 'chorando' (falha grave, perda de dados),
- * 'surpreso' (novidade, algo inesperado) e 'dormindo' (estado vazio ou ocioso). Quem registrar
- * um mascote deve tratar os humores que não conhece como 'explicando'.
+ * 'surpreso' (novidade, algo inesperado), 'dormindo' (estado vazio ou ocioso), 'orgulhoso'
+ * (resultado bom do negócio, sem pular), 'aliviado' (pago, conexão de volta), 'sonolento' (ócio,
+ * madrugada), 'envergonhado' (não consegui salvar, busca sem resultado) e 'curioso' (novidade,
+ * algo fora do padrão). Quem registrar um mascote deve tratar os humores que não conhece como 'explicando'.
  */
-export type HumorMascote = HumorTour | 'feliz' | 'triste' | 'chorando' | 'surpreso' | 'dormindo';
+export type HumorMascote = HumorTour | 'feliz' | 'triste' | 'chorando' | 'surpreso' | 'dormindo'
+  | 'orgulhoso' | 'aliviado' | 'sonolento' | 'envergonhado' | 'curioso';
 
 export interface PropsMascote {
   humor: HumorMascote;

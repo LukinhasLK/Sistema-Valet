@@ -27,6 +27,7 @@ const Unidades = lazy(() => import('./telas/unidades/Unidades'));
 const Agenda = lazy(() => import('./telas/agenda/Agenda'));
 const Socios = lazy(() => import('./telas/socios/Socios'));
 const Usuarios = lazy(() => import('./telas/usuarios/Usuarios'));
+const PermissoesPerfil = lazy(() => import('./telas/usuarios/PermissoesPerfil'));
 const Notificacoes = lazy(() => import('./telas/notificacoes/Notificacoes'));
 const Perfil = lazy(() => import('./telas/perfil/Perfil'));
 const Sociedade = lazy(() => import('./telas/sociedade/Sociedade'));
@@ -71,21 +72,24 @@ export function SemConexao() {
 /** Impede que um usuário já logado volte para a tela de login (antigo guestGuard). */
 function SemSessao({ children }: { children: ReactNode }) {
   const nivel = useAuth((s) => s.usuario?.nivel ?? null);
-  if (nivel) return <Navigate to={rotaInicial(nivel)} replace />;
+  const permissoes = useAuth((s) => s.usuario?.permissoes);
+  if (nivel) return <Navigate to={rotaInicial(nivel, permissoes)} replace />;
   return <>{children}</>;
 }
 
 /** Bloqueia telas que o nível do usuário não pode ver (antigo roleGuard; ver PERMISSOES). */
-function ComPermissao({ rota, children }: { rota: string; children: ReactNode }) {
+export function ComPermissao({ rota, children }: { rota: string; children: ReactNode }) {
   const nivel = useAuth((s) => s.usuario?.nivel ?? null);
-  if (!podeAcessar(nivel, rota)) return <Navigate to={rotaInicial(nivel)} replace />;
+  const permissoes = useAuth((s) => s.usuario?.permissoes);
+  if (!podeAcessar(nivel, rota, permissoes)) return <Navigate to={rotaInicial(nivel, permissoes)} replace />;
   return <>{children}</>;
 }
 
 /** Endereço raiz: a equipe entra pelo login; a apresentação fica em /conheca. */
-function Inicio() {
+export function Inicio() {
   const nivel = useAuth((s) => s.usuario?.nivel ?? null);
-  return <Navigate to={nivel ? rotaInicial(nivel) : '/login'} replace />;
+  const permissoes = useAuth((s) => s.usuario?.permissoes);
+  return <Navigate to={nivel ? rotaInicial(nivel, permissoes) : '/login'} replace />;
 }
 
 const tela = (rota: string, elemento: ReactNode) => ({ path: rota, element: <ComPermissao rota={rota}>{elemento}</ComPermissao> });
@@ -102,7 +106,7 @@ export const rotas = createBrowserRouter([
     path: '/app',
     element: <ComSessao><LayoutApp /></ComSessao>,
     children: [
-      { index: true, element: <Navigate to="dashboard" replace /> },
+      { index: true, element: <Inicio /> },
       tela('dashboard', <Dashboard />),
       tela('fichas', <ListaFichas />),
       tela('fichas/nova', <NovaFicha />),
@@ -118,10 +122,11 @@ export const rotas = createBrowserRouter([
       tela('escalas', <Agenda key="escalas" tipo="escalas" />),
       tela('socios', <Socios />),
       tela('usuarios', <Usuarios />),
+      tela('permissoes', <PermissoesPerfil />),
       tela('notificacoes', <Notificacoes />),
       tela('sociedade', <Sociedade />),
       tela('perfil', <Perfil />),
     ],
   },
-  { path: '*', element: <Navigate to="/app/dashboard" replace /> },
+  { path: '*', element: <Inicio /> },
 ]);

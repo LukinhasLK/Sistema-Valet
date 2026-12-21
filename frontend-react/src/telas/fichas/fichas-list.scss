@@ -4,7 +4,17 @@ pf-fichas-list {
   display: block;
 
   .lista { margin-top: 16px; }
-  .tabela { overflow: hidden; }
+  .tabela { overflow: hidden; container-type: inline-size; }
+
+  .recado-dias {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 12px;
+    font-size: 13px;
+    color: var(--pf-text-muted);
+    pf-icon { color: var(--pf-blue); }
+  }
 
   .nota-manobrista {
     display: flex;
@@ -28,9 +38,15 @@ pf-fichas-list {
     thead th { background: var(--pf-surface); }
   }
 
-  /* Tablet: as colunas secundárias saem (o turno está no detalhe; o bruto, nos indicadores). */
-  @media (max-width: 1000px) {
+  /* Espaço curto (medido na própria tabela, que perde largura para o menu): as colunas secundárias saem
+     (o turno está no detalhe; o bruto, nos indicadores). Mais apertado, Editar e Cancelar ficam só no detalhe. */
+  @container (max-width: 1000px) {
     .col-secundaria { display: none; }
+  }
+  @container (max-width: 820px) {
+    .acoes-linha > .acao:not(:first-child) { display: none; }
+    td .data__dia { display: block; margin-left: 0; }
+    td .tickets { flex-wrap: wrap; }
   }
 
   .linha-grupo th {
@@ -159,8 +175,9 @@ pf-fichas-list {
   .grupo-m { display: flex; flex-direction: column; gap: 8px; }
   .grupo-m .grupo-cab {
     position: sticky;
-    top: 56px;
+    top: calc(56px + env(safe-area-inset-top));
     z-index: 2;
+    flex-wrap: wrap;
     padding: 8px 4px;
     background: var(--pf-bg);
     border-radius: 0;
@@ -389,4 +406,33 @@ pf-fichas-list {
     .talao__picote { display: none; }
     .talao__bloco--total { grid-column: 1 / -1; flex-direction: row; align-items: baseline; gap: 8px; text-align: left; padding: 8px 0 0; border-top: 2px dashed rgba(24, 106, 157, .22); }
   }
+}
+
+/* Recado "Ficha lançada… Bom trabalho!": flutua acima do conteúdo (como o aviso), sem empurrar busca e filtros. */
+pf-fichas-list .recado-lancada {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--pf-recado-base, 0px) + 20px + env(safe-area-inset-bottom));
+  z-index: 90;
+  width: min(92vw, 30rem);
+  margin-left: calc(min(92vw, 30rem) / -2);
+  display: flex;
+  justify-content: center;
+}
+body:has(pf-bottom-nav) pf-fichas-list .recado-lancada { --pf-recado-base: var(--pf-bottomnav-h); }
+
+/* Gerente/operador sem unidade liberada. */
+pf-fichas-list .sem-unidade-lista {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border: 1px solid #f0dcb8;
+  border-radius: 10px;
+  background: var(--pf-warning-soft);
+  color: var(--pf-text);
+  font-size: 14px;
+  line-height: 1.45;
+  pf-icon { flex: none; margin-top: 1px; color: var(--pf-warning-ink); }
 }

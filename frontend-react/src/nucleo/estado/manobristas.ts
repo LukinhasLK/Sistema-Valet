@@ -32,4 +32,9 @@ export const manobristasServico = {
       manobristas: manobristas.map((m) => (m.id === id ? { ...m, ativo: false } : m)),
     }));
   },
+  /** Exclusão definitiva: o servidor recusa (409) se o manobrista tiver qualquer registro ligado. */
+  async excluir(id: number) {
+    await api.delete(`${URL}/${id}/definitivo`);
+    useManobristas.setState(({ manobristas }) => ({ manobristas: manobristas.filter((m) => m.id !== id) }));
+  },
 };
