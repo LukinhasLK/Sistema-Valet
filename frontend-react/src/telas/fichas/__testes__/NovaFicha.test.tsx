@@ -208,4 +208,43 @@ describe('NovaFicha', () => {
     await waitFor(() => expect(adicionar).toHaveBeenCalledTimes(1));
     expect(adicionar.mock.calls[0][0].manobristas[0]).toMatchObject({ pagaNaFicha: false });
   });
+
+  it('ordem das seções: identificação, carros, recebimentos, manobristas e, por último, despesas', () => {
+    entrar('Gerente');
+    abrir();
+    const titulos = [...document.querySelectorAll('.nova__principal .secao__titulo')].map((t) => t.textContent);
+    expect(titulos).toEqual([
+      '1. Identificação', '2. Controle de Carros', '3. Recebimentos', 'Conferência de caixa', '4. Manobristas', '5. Despesas Adicionais',
+    ]);
+  });
+
+  it('celular: depois dos tickets vêm os recebimentos; a equipe e as despesas ficam na etapa seguinte', () => {
+    window.matchMedia = ((consulta: string) => ({
+      matches: false, media: consulta, onchange: null,
+      addEventListener: () => undefined, removeEventListener: () => undefined,
+      addListener: () => undefined, removeListener: () => undefined, dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+    entrar('Gerente');
+    abrir();
+    const titulo = () => document.querySelector('.stepper__titulo')?.textContent;
+    const continuar = () => fireEvent.click(screen.getByRole('button', { name: 'Continuar' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Unidade / }));
+    fireEvent.click(screen.getByRole('option', { name: 'Centro' }));
+    continuar();
+    expect(titulo()).toBe('Controle de Carros');
+    fireEvent.change(screen.getByLabelText('Ticket inicial'), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText('Ticket final'), { target: { value: '11' } });
+    continuar();
+    expect(titulo()).toBe('Recebimentos');
+    expect(screen.getByLabelText('Valor em Cartão (R$)')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Manobrista / })).toBeNull();
+    continuar();
+    expect(titulo()).toBe('Equipe e Despesas');
+    expect(screen.getByRole('button', { name: /^Manobrista / })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '+ Adicionar Despesa' })).toBeTruthy();
+    expect(screen.queryByLabelText('Valor em Cartão (R$)')).toBeNull();
+    // Sem manobrista escolhido, a etapa da equipe segura o avanço.
+    continuar();
+    expect(titulo()).toBe('Equipe e Despesas');
+  });
 });

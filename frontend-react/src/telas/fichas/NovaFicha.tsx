@@ -36,8 +36,8 @@ import './nova-ficha.scss';
 const ETAPAS = [
   { titulo: 'Identificação', subtitulo: 'Onde e quando o serviço aconteceu' },
   { titulo: 'Controle de Carros', subtitulo: 'Numeração das fichas do dia' },
-  { titulo: 'Equipe', subtitulo: 'Manobristas e custos' },
-  { titulo: 'Recebimentos', subtitulo: 'Recebimentos e despesas do dia' },
+  { titulo: 'Recebimentos', subtitulo: 'Dinheiro, cartão e Pix do dia' },
+  { titulo: 'Equipe e Despesas', subtitulo: 'Manobristas, custos e despesas do dia' },
   { titulo: 'Resumo Final', subtitulo: 'Confira antes de lançar' },
 ] as const;
 
@@ -325,8 +325,8 @@ export default function NovaFicha() {
   const CAMPOS_DA_ETAPA: (keyof CamposFicha)[][] = [
     ['unidadeId', 'data', 'turno'],
     ['fichaInicio', 'fichaFim', 'fichasCanceladas'],
-    [],
     ['valorDinheiro', 'valorCartao', 'valorPix', 'valorInicialCaixa', 'valorFinalCaixa', 'observacoes', 'taxaMaquininha'],
+    [], // equipe e despesas: validadas linha a linha em etapaValida
   ];
 
   /** Ficha nova com data que ainda não chegou: salva, mas a diária só vai para a conferência quando a data chegar. */
@@ -336,14 +336,15 @@ export default function NovaFicha() {
   function etapaValida(indice: number): boolean {
     const camposOk = (CAMPOS_DA_ETAPA[indice] ?? []).every((campo) => !f.erros[campo]);
     if (indice === 1) return camposOk && !f.erros._form; // depende do validador cruzado
-    if (indice === 2) return equipe.every(linhaEquipeValida) && !manobristaRepetido && !equipe.some(pagoComDataFutura);
-    if (indice === 3) return camposOk && despesas.every(linhaDespesaValida);
+    if (indice === 3) {
+      return equipe.every(linhaEquipeValida) && !manobristaRepetido && !equipe.some(pagoComDataFutura) && despesas.every(linhaDespesaValida);
+    }
     return camposOk;
   }
 
   function tocarEtapa(indice: number) {
     (CAMPOS_DA_ETAPA[indice] ?? []).forEach((campo) => f.tocar(campo));
-    if (indice === 2) setEquipe((lista) => lista.map((l) => ({ ...l, tocada: true })));
+    if (indice === 3) setEquipe((lista) => lista.map((l) => ({ ...l, tocada: true })));
   }
 
   function avancar() {
@@ -390,32 +391,32 @@ export default function NovaFicha() {
     bloqueio(textoTicketMenor(Number(v.fichaInicio ?? 0), Number(v.fichaFim ?? 0)), '[name="fichaFim"]', 1, sequenciaInvalida);
   }
   if (f.erros.fichasCanceladas) bloqueio('Confira o número de fichas canceladas.', '[name="fichasCanceladas"]', 1, invalido('fichasCanceladas'));
+  (['valorDinheiro', 'valorCartao', 'valorPix', 'valorInicialCaixa', 'valorFinalCaixa', 'taxaMaquininha', 'observacoes'] as (keyof CamposFicha)[])
+    .filter((c) => f.erros[c]).slice(0, 1)
+    .forEach((c) => bloqueio('Há um valor inválido em Recebimentos.', `[name="${String(c)}"]`, 2, c === 'valorPix' ? pixInvalido : invalido(c)));
   equipe.forEach((linha) => {
     const exibido = linha.tocada || enviado;
     const alvo = `[data-linha="${linha.chave}"] `;
     const nome = manobristasDisponiveis.find((m) => m.id === linha.manobristaId)?.nome;
-    if (linha.manobristaId === null) bloqueio('Falta escolher o manobrista.', `${alvo}:is(button, select, input)`, 2, exibido);
-    else if (linha.diaria === null || linha.diaria < 0) bloqueio(`Informe o custo de ${nome ?? 'um manobrista'}.`, `${alvo}.linha__valor input`, 2, false);
-    else if (!emEdicao && linha.diaria > 0 && !linha.pagamento) bloqueio(textoSemForma(nome ?? 'um manobrista'), `${alvo}.linha__pagamento :is(button, select)`, 2, exibido);
-    else if (pagoComDataFutura(linha)) bloqueio(TEXTO_PAGO_DATA_FUTURA, `${alvo}.linha__pagamento :is(button, select)`, 2, true);
+    if (linha.manobristaId === null) bloqueio('Falta escolher o manobrista.', `${alvo}:is(button, select, input)`, 3, exibido);
+    else if (linha.diaria === null || linha.diaria < 0) bloqueio(`Informe o custo de ${nome ?? 'um manobrista'}.`, `${alvo}.linha__valor input`, 3, false);
+    else if (!emEdicao && linha.diaria > 0 && !linha.pagamento) bloqueio(textoSemForma(nome ?? 'um manobrista'), `${alvo}.linha__pagamento :is(button, select)`, 3, exibido);
+    else if (pagoComDataFutura(linha)) bloqueio(TEXTO_PAGO_DATA_FUTURA, `${alvo}.linha__pagamento :is(button, select)`, 3, true);
   });
-  if (manobristaRepetido) bloqueio('O mesmo manobrista foi escolhido mais de uma vez.', '.linha--equipe :is(button, select)', 2, true);
-  (['valorDinheiro', 'valorCartao', 'valorPix', 'valorInicialCaixa', 'valorFinalCaixa', 'taxaMaquininha', 'observacoes'] as (keyof CamposFicha)[])
-    .filter((c) => f.erros[c]).slice(0, 1)
-    .forEach((c) => bloqueio('Há um valor inválido em Recebimentos.', `[name="${String(c)}"]`, 3, c === 'valorPix' ? pixInvalido : invalido(c)));
+  if (manobristaRepetido) bloqueio('O mesmo manobrista foi escolhido mais de uma vez.', '.linha--equipe :is(button, select)', 3, true);
   if (despesas.some((d) => !linhaDespesaValida(d))) bloqueio('Complete a descrição e o valor de cada despesa.', '.linha--despesa input', 3, false);
 
   const avisosFala: MotivoFicha[] = [];
   const textoForaDoControle = !emEdicao
     ? avisoDiariasForaDoControle(v.data ?? '', inicioControle, equipe.some((l) => l.manobristaId !== null && (l.diaria ?? 0) > 0))
     : null;
-  if (textoForaDoControle) avisosFala.push({ texto: textoForaDoControle, campo: '#data', etapa: 2, bloqueia: false, anunciar: false });
+  if (textoForaDoControle) avisosFala.push({ texto: textoForaDoControle, campo: '#data', etapa: 3, bloqueia: false, anunciar: false });
   const mostrarAvisosDeValor = tocouRecebimento || enviado || noResumoDoCelular;
   if (mostrarAvisosDeValor && totalCarros > 0 && !recebeuAlgo) {
-    avisosFala.push({ texto: textoSemRecebimento(totalCarros), campo: '[name="valorDinheiro"]', etapa: 3, bloqueia: false });
+    avisosFala.push({ texto: textoSemRecebimento(totalCarros), campo: '[name="valorDinheiro"]', etapa: 2, bloqueia: false });
   }
   if (verTotais && mostrarAvisosDeValor && saldoFinal < 0) {
-    avisosFala.push({ texto: textoSaldo(saldoFinal), campo: '[name="valorDinheiro"]', etapa: 3, bloqueia: false, anunciar: false });
+    avisosFala.push({ texto: textoSaldo(saldoFinal), campo: '[name="valorDinheiro"]', etapa: 2, bloqueia: false, anunciar: false });
   }
   // Data antiga ou no futuro: só na ficha nova (editar uma ficha antiga é normal).
   const avisoData = !emEdicao && v.data && !f.erros.data ? avisoDaData(v.data, hojeIso()) : null;
@@ -697,10 +698,72 @@ export default function NovaFicha() {
               </section>
             )}
 
-            {/* 3. Manobristas */}
+            {/* 3. Recebimentos e conferência de caixa */}
             {mostrar(2) && (
+              <>
+                <section className="pf-card secao">
+                  {!isMobile && <h2 className="secao__titulo">3. Recebimentos</h2>}
+                  <div className="grid grid--3">
+                    <div className="pf-field">
+                      <label className="pf-label" htmlFor="dinheiro">Valor em Dinheiro (R$)</label>
+                      <CampoDinheiro id="dinheiro" {...dinheiro('valorDinheiro')} />
+                    </div>
+                    <div className="pf-field">
+                      <label className="pf-label" htmlFor="cartao">Valor em Cartão (R$)</label>
+                      <CampoDinheiro id="cartao" {...dinheiro('valorCartao')} />
+                    </div>
+                    <div className="pf-field">
+                      <label className="pf-label" htmlFor="recebimento-pix">Valor em Pix (R$)</label>
+                      <CampoDinheiro id="recebimento-pix" {...dinheiro('valorPix')} invalido={pixInvalido}
+                        aria-describedby={pixInvalido ? 'recebimento-pix-erro' : undefined} />
+                      {pixInvalido && <span id="recebimento-pix-erro" className="pf-error">Informe um valor entre zero e R$ 9.999.999.999,99 com até dois decimais.</span>}
+                    </div>
+                    <div className="pf-field">
+                      <label className="pf-label" htmlFor="taxa">Taxa da maquininha (%)</label>
+                      <input id="taxa" min={0} max={100} step={0.01} inputMode="decimal" {...numero('taxaMaquininha')} />
+                    </div>
+                    {verTotais && (
+                      <>
+                        <div className="pf-field">
+                          <label className="pf-label" htmlFor="taxaDesc">Taxa descontada</label>
+                          <input id="taxaDesc" className="pf-input" type="text" readOnly value={moeda(taxaDescontada)} />
+                        </div>
+                        <div className="pf-field">
+                          <label className="pf-label" htmlFor="liqCartao">Valor líquido cartão</label>
+                          <input id="liqCartao" className="pf-input" type="text" readOnly value={moeda(liquidoCartao)} />
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </section>
+
+                <section className="pf-card secao">
+                  <h2 className="secao__titulo">Conferência de caixa</h2>
+                  <div className="grid grid--3">
+                    <div className="pf-field">
+                      <label className="pf-label" htmlFor="abertura-caixa">Caixa inicial (R$, opcional)</label>
+                      <CampoDinheiro id="abertura-caixa" {...dinheiro('valorInicialCaixa')} placeholder="" />
+                      {invalido('valorInicialCaixa') && <span className="pf-error">Informe um valor válido com até dois decimais.</span>}
+                    </div>
+                    <div className="pf-field">
+                      <label className="pf-label" htmlFor="fechamento-caixa">Caixa final (R$, opcional)</label>
+                      <CampoDinheiro id="fechamento-caixa" {...dinheiro('valorFinalCaixa')} placeholder="" />
+                      {invalido('valorFinalCaixa') && <span className="pf-error">Informe um valor válido com até dois decimais.</span>}
+                    </div>
+                  </div>
+                  <p className="secao__vazio secao__dica">Os valores de caixa servem para conferência. A receita soma dinheiro, cartão e Pix.</p>
+                  <div className="pf-field">
+                    <label className="pf-label" htmlFor="ficha-observacoes">Observações</label>
+                    <textarea id="ficha-observacoes" maxLength={500} rows={3} {...f.campo('observacoes')} />
+                  </div>
+                </section>
+              </>
+            )}
+
+            {/* 4. Manobristas */}
+            {mostrar(3) && (
               <section className="pf-card secao">
-                {!isMobile && <h2 className="secao__titulo">3. Manobristas</h2>}
+                {!isMobile && <h2 className="secao__titulo">4. Manobristas</h2>}
                 <p className="secao__vazio equipe__orientacao">
                   Escolha a modalidade e informe o custo em reais.{!emEdicao && !podeConfirmar && ' O pagamento fica para a conferência do gerente.'}
                 </p>
@@ -775,94 +838,35 @@ export default function NovaFicha() {
               </section>
             )}
 
-            {/* 4 e 5. Recebimentos + despesas */}
+            {/* 5. Despesas adicionais: por último (no celular, na mesma etapa da equipe) */}
             {mostrar(3) && (
-              <>
-                <section className="pf-card secao">
-                  {!isMobile && <h2 className="secao__titulo">4. Recebimentos</h2>}
-                  <div className="grid grid--3">
-                    <div className="pf-field">
-                      <label className="pf-label" htmlFor="dinheiro">Valor em Dinheiro (R$)</label>
-                      <CampoDinheiro id="dinheiro" {...dinheiro('valorDinheiro')} />
+              <section className="pf-card secao">
+                {!isMobile && <h2 className="secao__titulo">5. Despesas Adicionais</h2>}
+                {isMobile && <h2 className="secao__titulo secao__titulo--sub">Despesas adicionais</h2>}
+                {despesas.length === 0 && <p className="secao__vazio">Nenhuma despesa lançada neste dia.</p>}
+                {despesas.map((d, i) => (
+                  <div key={d.chave} className="linha linha--despesa">
+                    <div className="pf-field linha__principal">
+                      {i === 0 && <span className="pf-label">Descrição</span>}
+                      <input className="pf-input" type="text" placeholder="Ex.: lavagem da calçada" aria-label="Descrição"
+                        value={d.descricao} onChange={(e) => alterarDespesa(d.chave, { descricao: e.target.value })} />
                     </div>
-                    <div className="pf-field">
-                      <label className="pf-label" htmlFor="cartao">Valor em Cartão (R$)</label>
-                      <CampoDinheiro id="cartao" {...dinheiro('valorCartao')} />
+                    <div className="pf-field linha__valor">
+                      {i === 0 && <span className="pf-label">Valor (R$)</span>}
+                      <CampoDinheiro id={`despesa-valor-${d.chave}`} aria-label="Valor (R$)" valor={paraCampoDinheiro(d.valor)}
+                        aoMudar={(texto) => alterarDespesa(d.chave, { valor: doCampoDinheiro(texto) })} />
                     </div>
-                    <div className="pf-field">
-                      <label className="pf-label" htmlFor="recebimento-pix">Valor em Pix (R$)</label>
-                      <CampoDinheiro id="recebimento-pix" {...dinheiro('valorPix')} invalido={pixInvalido}
-                        aria-describedby={pixInvalido ? 'recebimento-pix-erro' : undefined} />
-                      {pixInvalido && <span id="recebimento-pix-erro" className="pf-error">Informe um valor entre zero e R$ 9.999.999.999,99 com até dois decimais.</span>}
-                    </div>
-                    <div className="pf-field">
-                      <label className="pf-label" htmlFor="taxa">Taxa da maquininha (%)</label>
-                      <input id="taxa" min={0} max={100} step={0.01} inputMode="decimal" {...numero('taxaMaquininha')} />
-                    </div>
-                    {verTotais && (
-                      <>
-                        <div className="pf-field">
-                          <label className="pf-label" htmlFor="taxaDesc">Taxa descontada</label>
-                          <input id="taxaDesc" className="pf-input" type="text" readOnly value={moeda(taxaDescontada)} />
-                        </div>
-                        <div className="pf-field">
-                          <label className="pf-label" htmlFor="liqCartao">Valor líquido cartão</label>
-                          <input id="liqCartao" className="pf-input" type="text" readOnly value={moeda(liquidoCartao)} />
-                        </div>
-                      </>
-                    )}
+                    <button type="button" className={`linha__remover${i === 0 ? ' linha__remover--alinhado' : ''}`} aria-label="Remover despesa"
+                      onClick={() => setDespesas((lista) => lista.filter((x) => x.chave !== d.chave))}>
+                      <Icone nome="excluir" tamanho={17} />
+                    </button>
                   </div>
-                </section>
-
-                <section className="pf-card secao">
-                  <h2 className="secao__titulo">Conferência de caixa</h2>
-                  <div className="grid grid--3">
-                    <div className="pf-field">
-                      <label className="pf-label" htmlFor="abertura-caixa">Caixa inicial (R$, opcional)</label>
-                      <CampoDinheiro id="abertura-caixa" {...dinheiro('valorInicialCaixa')} placeholder="" />
-                      {invalido('valorInicialCaixa') && <span className="pf-error">Informe um valor válido com até dois decimais.</span>}
-                    </div>
-                    <div className="pf-field">
-                      <label className="pf-label" htmlFor="fechamento-caixa">Caixa final (R$, opcional)</label>
-                      <CampoDinheiro id="fechamento-caixa" {...dinheiro('valorFinalCaixa')} placeholder="" />
-                      {invalido('valorFinalCaixa') && <span className="pf-error">Informe um valor válido com até dois decimais.</span>}
-                    </div>
-                  </div>
-                  <p className="secao__vazio secao__dica">Os valores de caixa servem para conferência. A receita soma dinheiro, cartão e Pix.</p>
-                  <div className="pf-field">
-                    <label className="pf-label" htmlFor="ficha-observacoes">Observações</label>
-                    <textarea id="ficha-observacoes" maxLength={500} rows={3} {...f.campo('observacoes')} />
-                  </div>
-                </section>
-
-                <section className="pf-card secao">
-                  {!isMobile && <h2 className="secao__titulo">5. Despesas Adicionais</h2>}
-                  {isMobile && <h2 className="secao__titulo secao__titulo--sub">Despesas adicionais</h2>}
-                  {despesas.length === 0 && <p className="secao__vazio">Nenhuma despesa lançada neste dia.</p>}
-                  {despesas.map((d, i) => (
-                    <div key={d.chave} className="linha linha--despesa">
-                      <div className="pf-field linha__principal">
-                        {i === 0 && <span className="pf-label">Descrição</span>}
-                        <input className="pf-input" type="text" placeholder="Ex.: lavagem da calçada" aria-label="Descrição"
-                          value={d.descricao} onChange={(e) => alterarDespesa(d.chave, { descricao: e.target.value })} />
-                      </div>
-                      <div className="pf-field linha__valor">
-                        {i === 0 && <span className="pf-label">Valor (R$)</span>}
-                        <CampoDinheiro id={`despesa-valor-${d.chave}`} aria-label="Valor (R$)" valor={paraCampoDinheiro(d.valor)}
-                          aoMudar={(texto) => alterarDespesa(d.chave, { valor: doCampoDinheiro(texto) })} />
-                      </div>
-                      <button type="button" className={`linha__remover${i === 0 ? ' linha__remover--alinhado' : ''}`} aria-label="Remover despesa"
-                        onClick={() => setDespesas((lista) => lista.filter((x) => x.chave !== d.chave))}>
-                        <Icone nome="excluir" tamanho={17} />
-                      </button>
-                    </div>
-                  ))}
-                  <div className="secao__links">
-                    <button type="button" className="pf-link-btn"
-                      onClick={() => setDespesas((lista) => [...lista, { chave: proximaChave++, descricao: '', valor: null }])}>+ Adicionar Despesa</button>
-                  </div>
-                </section>
-              </>
+                ))}
+                <div className="secao__links">
+                  <button type="button" className="pf-link-btn"
+                    onClick={() => setDespesas((lista) => [...lista, { chave: proximaChave++, descricao: '', valor: null }])}>+ Adicionar Despesa</button>
+                </div>
+              </section>
             )}
 
             {/* Etapa 5 (só mobile): resumo */}
