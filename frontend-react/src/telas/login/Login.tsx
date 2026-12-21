@@ -1,5 +1,6 @@
 import { CSSProperties, FormEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { destinoInterno } from '../../nucleo/servicos/destino-interno';
 import { animate, stagger } from 'motion';
 import { Icone } from '../../compartilhado/Icone';
 import { Logo } from '../../compartilhado/Logo';
@@ -203,7 +204,8 @@ export default function Login() {
     } finally {
       setEntrando(false);
     }
-    const destino = parametros.get('redirectTo') ?? rotaInicial(useAuth.getState().usuario?.nivel, useAuth.getState().usuario?.permissoes);
+    // O destino vem da URL: só vale um caminho do próprio sistema (um link forjado não pode levar a outro site).
+    const destino = destinoInterno(parametros.get('redirectTo')) ?? rotaInicial(useAuth.getState().usuario?.nivel, useAuth.getState().usuario?.permissoes);
     window.clearTimeout(timerErro.current);
     setTriste(false);
     setFeliz(true);
